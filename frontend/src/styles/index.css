@@ -1,0 +1,97 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 原型通用工具类 */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+svg.ic {
+  width: 1em;
+  height: 1em;
+  display: inline-block;
+  vertical-align: -0.125em;
+  fill: currentColor;
+  flex: none;
+}
+
+.side-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.side-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.side-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+}
+
+.content-scroll {
+  scrollbar-width: none;
+}
+
+.content-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 全局基础样式：浅色内容区 + 深蓝侧边栏（对齐产品原型） */
+:root {
+  --color-bg: #f4f6fa;
+  --color-surface: #ffffff;
+  --color-sidebar: #1c3a5c;
+  --color-sidebar-text: #c7d4e4;
+  --color-sidebar-active: rgba(255, 255, 255, 0.14);
+  --color-sidebar-active-text: #ffffff;
+  --color-topbar: #ffffff;
+  --color-border: #e6eaf2;
+  --color-accent: #2f6bff;
+  --color-text: #1f2a3d;
+  --color-text-muted: #7b8798;
+  --color-success: #22a06b;
+  --color-warning: #d98b1f;
+  --color-danger: #d14343;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 14px;
+}
+
+input,
+select,
+textarea {
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+button {
+  cursor: pointer;
+}
+
+.page-placeholder {
+  padding: 24px;
+  border: 1px dashed var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-muted);
+}

@@ -1,0 +1,55 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: data-service
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:false}
+  datasource:
+    url: ${DATA_DB_URL:jdbc:mysql://localhost:3306/data_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${DATA_DB_USERNAME:root}
+    password: ${DATA_DB_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
+    connection-timeout: 3s
+    socket-timeout: 10s
+
+import:
+  max-file-size: 3GB
+  batch-size: 500MB
+  pending-timeout: 30m
+  serial-lock-ttl: 30m
+  mapping-cache-ttl: 30d
+
+file:
+  storage:
+    root: ${FILE_STORAGE_ROOT:./data/storage}
+    upload-retention-hours: 24
+
+# 生产环境需提供 rocketmq.name-server（或经 Nacos 下发）；缺失时 data-service 因缺少审计发送器启动失败（fail-fast）
+
+xxl:
+  job:
+    admin:
+      addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://localhost:8080/xxl-job-admin}
+    access-token: ${XXL_JOB_ACCESS_TOKEN:}
+    executor:
+      appname: data-service
+      port: 9995
+
+# 可观测性：健康检查注册 Nacos，供网关与 Prometheus 采集
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true

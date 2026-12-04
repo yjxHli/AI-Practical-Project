@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.JobDetailMapper">
+
+    <!--
+      岗位需求明细口径（REQ-35/AC-37）：
+      需求量=筛选范围按岗位名称聚合的有效职位数；同比=本期岗位需求量对比上年同期；
+      核心技能要求=该岗位映射到标准技能标签的 Top N（服务层截取）。
+      不展示紧缺指数与状态列（v2.20 裁决，仅看板范围）。
+    -->
+    <sql id="jobDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <sql id="tagDimensionFilters">
+        <if test="criteria.region != null">
+            AND (jr.province = #{criteria.region} OR jr.work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND jr.industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND jr.job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="countJobNames" resultType="long">
+        SELECT COUNT(DISTINCT job_name)
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+    </select>
+
+    <select id="countNewJobNames" resultType="long">
+        SELECT COUNT(*)
+        FROM (
+            SELECT job_name, MIN(publish_date) AS first_date
+            FROM job_record
+            WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+              AND COALESCE(TRIM(job_name), '') &lt;&gt; ''
+            <include refid="jobDimensionFilters"/>
+            GROUP BY job_name
+        ) first_seen
+        WHERE first_seen.first_date &gt;= #{criteria.start}
+          AND first_seen.first_date &lt;= #{criteria.end}
+    </select>
+
+    <select id="listJobDemandCounts" resultType="com.xjy.data.model.JobNameDemandCount">
+        SELECT job_name AS jobName, COUNT(*) AS count
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+        GROUP BY job_name
+        ORDER BY count DESC, job_name ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="listJobDemandCountsByNames" resultType="com.xjy.data.model.JobNameDemandCount">
+        SELECT job_name AS jobName, COUNT(*) AS count
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+          AND job_name IN
+          <foreach collection="jobNames" item="name" open="(" separator="," close=")">
+              #{name}
+          </foreach>
+        <include refid="jobDimensionFilters"/>
+        GROUP BY job_name
+    </select>
+
+    <select id="listCoreSkills" resultType="com.xjy.data.model.JobNameSkillCount">
+        SELECT jr.job_name AS jobName, st.id AS tagId, st.tag_name AS skillName, COUNT(*) AS count
+        FROM job_record jr
+        JOIN job_tag jt ON jt.job_id = jr.id
+        JOIN tag_mapping tm ON tm.job_tag_id = jt.id AND tm.map_status = 'MAPPED'
+        JOIN std_skill_tag st ON st.id = tm.std_tag_id
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+          AND jr.job_name IN
+          <foreach collection="jobNames" item="name" open="(" separator="," close=")">
+              #{name}
+          </foreach>
+        <include refid="tagDimensionFilters"/>
+        GROUP BY jr.job_name, st.id, st.tag_name
+        ORDER BY jr.job_name, count DESC, st.tag_name ASC
+    </select>
+</mapper>

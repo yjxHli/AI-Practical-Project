@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.AiCollabMapper">
+
+    <!--
+      AI 协同结构口径：分子=AI 协同岗位（ai_collab_flag=1）且子类固定 2 类（CK-15）。
+      分母由 StatsMapper.countJobs(EFFECTIVE_JOB) 提供（四个岗位族全部有效职位）。
+      子类取值来自导入期 AI 打标输出 ai_collab_type，INV-04 禁人工修正。
+    -->
+    <sql id="jobDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="countByCollabType" resultType="com.xjy.data.model.AiCollabTypeCount">
+        SELECT ai_collab_type AS aiCollabType, COUNT(*) AS count
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+          AND ai_collab_type IN ('AI_APP_DEV', 'AI_TEST_OPS')
+        <include refid="jobDimensionFilters"/>
+        GROUP BY ai_collab_type
+    </select>
+</mapper>

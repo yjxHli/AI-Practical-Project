@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.JobStructureMapper">
+
+    <!--
+      岗位需求结构口径（REQ-41/AC-42）：
+      季度柱=有效职位数；季度折线=salary_std 非空平均月薪；
+      岗位明细=按岗位名称聚合需求量与平均月薪；技能下钻=标准技能标签关联岗位。
+      统计口径经 StatsQueryPolicy.where(scope)，筛选维度与看板一致。
+    -->
+    <sql id="jobDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <sql id="joinedDimensionFilters">
+        <if test="criteria.region != null">
+            AND (jr.province = #{criteria.region} OR jr.work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND jr.industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND jr.job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="listQuarterJobSalary" resultType="com.xjy.data.model.QuarterJobSalary">
+        SELECT QUARTER(publish_date) AS quarter, COUNT(*) AS jobCount, AVG(salary_std) AS avgSalary
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+        GROUP BY QUARTER(publish_date)
+        ORDER BY quarter
+    </select>
+
+    <select id="listAllJobDemandCounts" resultType="com.xjy.data.model.JobNameDemandCount">
+        SELECT job_name AS jobName, COUNT(*) AS count
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+        GROUP BY job_name
+        ORDER BY count DESC, job_name ASC
+    </select>
+
+    <select id="listJobAvgSalaries" resultType="com.xjy.data.model.JobNameSalary">
+        SELECT job_name AS jobName, AVG(salary_std) AS avgSalary
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+          AND salary_std IS NOT NULL
+        <include refid="jobDimensionFilters"/>
+        GROUP BY job_name
+    </select>
+
+    <select id="listJobNamesBySkill" resultType="java.lang.String">
+        SELECT DISTINCT jr.job_name
+        FROM job_record jr
+        JOIN job_tag jt ON jt.job_id = jr.id
+        JOIN tag_mapping tm ON tm.job_tag_id = jt.id AND tm.map_status = 'MAPPED'
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+          AND tm.std_tag_id = #{skillTagId}
+        <include refid="joinedDimensionFilters"/>
+        ORDER BY jr.job_name ASC
+    </select>
+</mapper>

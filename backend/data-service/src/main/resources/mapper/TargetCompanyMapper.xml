@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.TargetCompanyMapper">
+
+    <select id="selectPage" resultType="com.xjy.data.model.TargetCompanyVO">
+        SELECT company_name AS companyName, source_file AS sourceFile,
+               imported_at AS importedAt, imported_by AS importedBy
+        FROM target_company
+        ORDER BY company_name
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <!-- 全量替换：调用方在同一事务内先 DELETE 再批量写入（历史版本不留存，v2.22）。 -->
+    <insert id="insertBatch">
+        INSERT INTO target_company (company_name, source_file, imported_at, imported_by)
+        VALUES
+        <foreach collection="names" item="name" separator=",">
+            (#{name}, #{sourceFile}, #{importedAt}, #{importedBy})
+        </foreach>
+    </insert>
+</mapper>

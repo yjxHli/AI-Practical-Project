@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.EnterpriseCoverageMapper">
+
+    <!--
+      数据覆盖企业口径（REQ-31/AC-72）：
+      去重企业主体数=时间范围内按 company_name 去重；覆盖城市数=范围内 work_city 去重。
+      本期新增=首次入库判定：按公司名称取最早采集入库时间（collected_at），落在本期才计新增。
+      筛选维度（区域/行业/岗位族）与看板其他统计一致（REQ-12/AC-14）。
+    -->
+    <sql id="jobDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="countDistinctCompanies" resultType="long">
+        SELECT COUNT(DISTINCT company_name)
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+    </select>
+
+    <!--
+      本期新增企业（AC-72，2026-12-04 用户裁决）：与“去重企业主体数”统一按招聘需求发布时间归属。
+      本期新增=本期有发布记录且本期之前无发布记录的企业数，保证新增 ≤ 去重主体数。
+      口径仍由 StatsQueryPolicy 统一提供（INV-01/02/09 不变）。
+    -->
+    <select id="countNewCompanies" resultType="long">
+        SELECT COUNT(*)
+        FROM (
+            SELECT DISTINCT company_name
+            FROM job_record
+            WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+              AND publish_date &gt;= #{criteria.start}
+              AND publish_date &lt;= #{criteria.end}
+            <include refid="jobDimensionFilters"/>
+        ) c
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM job_record jr2
+            WHERE jr2.company_name = c.company_name
+              AND ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+              AND jr2.publish_date &lt; #{criteria.start}
+            <include refid="jobDimensionFilters"/>
+            LIMIT 1
+        )
+    </select>
+
+    <select id="countDistinctCities" resultType="long">
+        SELECT COUNT(DISTINCT work_city)
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+          AND work_city IS NOT NULL
+          AND work_city &lt;&gt; ''
+        <include refid="jobDimensionFilters"/>
+    </select>
+</mapper>

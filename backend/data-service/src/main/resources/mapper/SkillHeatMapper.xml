@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.SkillHeatMapper">
+
+    <!--
+      技能标签口径：去重+废弃排除+打标完成（StatsQueryPolicy.LABELED_JOB），经标签映射关联标准标签。
+      筛选维度（区域/行业/岗位族）与看板其他统计一致（REQ-12/AC-14）。
+    -->
+    <sql id="tagJoin">
+        FROM job_record jr
+        JOIN job_tag jt ON jt.job_id = jr.id
+        JOIN tag_mapping tm ON tm.job_tag_id = jt.id AND tm.map_status = 'MAPPED'
+        JOIN std_skill_tag st ON st.id = tm.std_tag_id
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+        <if test="criteria.region != null">
+            AND (jr.province = #{criteria.region} OR jr.work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND jr.industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND jr.job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="countDistinctTags" resultType="long">
+        SELECT COUNT(DISTINCT st.id)
+        <include refid="tagJoin"/>
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+    </select>
+
+    <!--
+      新增标签口径（AC-18）：首次出现落在本期的标签数；由定时汇总表 stat_tag_first_seen 提供，
+      避免全历史 2.48M 关联聚合（plan §6.2 汇总表兜底）。汇总表仅含 LABELED_JOB 口径。
+    -->
+    <select id="countNewTags" resultType="long">
+        SELECT COUNT(*)
+        FROM (
+            SELECT s.std_tag_id AS tag_id, MIN(s.first_publish_date) AS first_date
+            FROM stat_tag_first_seen s
+            <where>
+                <if test="criteria.region != null">
+                    AND (s.province = #{criteria.region} OR s.work_city = #{criteria.region})
+                </if>
+                <if test="criteria.industry != null">
+                    AND s.industry_category = #{criteria.industry}
+                </if>
+                <if test="criteria.jobFamily != null">
+                    AND s.job_family = #{criteria.jobFamily}
+                </if>
+            </where>
+            GROUP BY s.std_tag_id
+        ) t
+        WHERE t.first_date &gt;= #{criteria.start}
+          AND t.first_date &lt;= #{criteria.end}
+    </select>
+
+    <select id="countDistinctTagsByMonth" resultType="com.xjy.data.model.MonthlyTagCount">
+        SELECT MONTH(jr.publish_date) AS month, COUNT(DISTINCT st.id) AS count
+        <include refid="tagJoin"/>
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+        GROUP BY MONTH(jr.publish_date)
+        ORDER BY MONTH(jr.publish_date)
+    </select>
+
+    <!-- 紧缺双向：筛选范围岗位要求的标准技能标签 id 集合（课程侧快照经 OpenFeign 提供）。 -->
+    <select id="listStandardTagIds" resultType="long">
+        SELECT DISTINCT st.id
+        <include refid="tagJoin"/>
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+    </select>
+</mapper>

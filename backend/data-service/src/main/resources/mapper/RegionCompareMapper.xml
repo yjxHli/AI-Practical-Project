@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.RegionCompareMapper">
+
+    <!--
+      区域对比口径（REQ-33/AC-97）：周期内按 work_city 聚合有效职位数（存量），
+      按岗位数降序取前（TOP6 由服务层截取）；同数按城市名升序保证稳定。
+      筛选维度（区域/行业/岗位族）与看板其他统计一致（REQ-12/AC-14）。
+    -->
+    <sql id="jobDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="listCityJobCounts" resultType="com.xjy.data.model.CityJobCount">
+        SELECT work_city AS city, COUNT(*) AS count
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+          AND work_city IS NOT NULL
+          AND work_city &lt;&gt; ''
+        <include refid="jobDimensionFilters"/>
+        GROUP BY work_city
+        ORDER BY count DESC, work_city ASC
+    </select>
+
+    <!-- 城市平均月薪：仅统计 salary_std 非空的有效职位，用于最高薪酬城市（REQ-41/AC-42）。 -->
+    <select id="listCityAvgSalaries" resultType="com.xjy.data.model.CityAvgSalary">
+        SELECT work_city AS city, AVG(salary_std) AS avgSalary
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+          AND work_city IS NOT NULL
+          AND work_city &lt;&gt; ''
+          AND salary_std IS NOT NULL
+        <include refid="jobDimensionFilters"/>
+        GROUP BY work_city
+    </select>
+</mapper>

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.StatsMapper">
+
+    <!--
+      统计口径唯一出口：WHERE 片段由 StatsQueryPolicy.where(scope) 提供（AD-09），禁止在本文件散落口径。
+      INV-01：重复标记（duplicate_flag=1）不进任何统计。
+      INV-02：无岗位族（job_family IS NULL）不计有效职位/岗位族统计。
+      INV-09：标注未完成（labeling_status<>'COMPLETED'）计总量，不计有效职位与 AI 协同占比。
+      REQ-12/AC-14：筛选维度（区域/行业/岗位族）随条件进入 SQL；区域为长三角全域时已在 Java 侧归一为 null。
+    -->
+    <!--
+      REQ-12/AC-14：筛选维度（区域/行业/岗位族）统一片段；区域为长三角全域时已在 Java 侧归一为 null。
+    -->
+    <sql id="jobDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="countJobs" resultType="long">
+        SELECT COUNT(*)
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+        <if test="criteria.start != null">
+            AND publish_date &gt;= #{criteria.start}
+        </if>
+        <if test="criteria.end != null">
+            AND publish_date &lt;= #{criteria.end}
+        </if>
+        <include refid="jobDimensionFilters"/>
+    </select>
+    <select id="countUnlabeledJobs" resultType="long">
+        SELECT COUNT(*)
+        FROM job_record
+        WHERE discard_flag = 0 AND duplicate_flag = 0
+          AND (labeling_status IS NULL OR labeling_status &lt;&gt; 'COMPLETED')
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+    </select>
+
+    <select id="countByPublishDate" resultType="com.xjy.data.model.DailyJobCount">
+        SELECT publish_date AS day, COUNT(*) AS count
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+        GROUP BY publish_date
+        ORDER BY publish_date
+    </select>
+
+    <!-- 默认周期回退：取“存在有效岗位（去重且已打标）”的最新发布日期，避免落在空季度。 -->
+    <select id="latestPublishDate" resultType="java.time.LocalDate">
+        SELECT MAX(publish_date)
+        FROM job_record
+        WHERE discard_flag = 0
+          AND duplicate_flag = 0
+          AND labeling_status = 'COMPLETED'
+          AND job_family IS NOT NULL
+    </select>
+
+    <!-- 平均招聘周期近似：发布日期 → 导入/采集时间（collected_at，缺失回退 created_at）。 -->
+    <select id="averageRecruitDays" resultType="java.lang.Double">
+        SELECT AVG(DATEDIFF(COALESCE(collected_at, created_at), publish_date))
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+          AND COALESCE(collected_at, created_at) &gt;= publish_date
+    </select>
+
+    <!-- 课程技能覆盖率分子：岗位标签映射到课程标准标签集合的去重岗位数。 -->
+    <select id="countJobsWithStdTags" resultType="long">
+        SELECT COUNT(DISTINCT jt.job_id)
+        FROM job_tag jt
+        JOIN tag_mapping tm ON tm.job_tag_id = jt.id AND tm.map_status = 'MAPPED'
+        JOIN job_record jr ON jr.id = jt.job_id
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+          AND tm.std_tag_id IN
+          <foreach collection="tagIds" item="tagId" open="(" separator="," close=")">
+              #{tagId}
+          </foreach>
+    </select>
+</mapper>

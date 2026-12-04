@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.SkillJobPairMapper">
+
+    <!--
+      技能共现口径（REQ-43/AC-44）：
+      同一岗位（岗位名称）中两两标准技能标签共同出现的数量；tm1.std_tag_id &lt; tm2.std_tag_id 去重对称对。
+      统计口径经 StatsQueryPolicy.where(scope)，筛选维度与看板一致（REQ-12/AC-14）。
+    -->
+    <sql id="tagJoinFilters">
+        <if test="criteria.region != null">
+            AND (jr.province = #{criteria.region} OR jr.work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND jr.industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND jr.job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="listTagPairs" resultType="com.xjy.data.model.TagPairCount">
+        SELECT tm1.std_tag_id AS tagId1, tm2.std_tag_id AS tagId2,
+               COUNT(DISTINCT jr.job_name) AS jobCount
+        FROM job_record jr
+        JOIN job_tag jt1 ON jt1.job_id = jr.id
+        JOIN tag_mapping tm1 ON tm1.job_tag_id = jt1.id AND tm1.map_status = 'MAPPED'
+        JOIN job_tag jt2 ON jt2.job_id = jr.id
+        JOIN tag_mapping tm2 ON tm2.job_tag_id = jt2.id AND tm2.map_status = 'MAPPED'
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+          AND tm1.std_tag_id &lt; tm2.std_tag_id
+        <include refid="tagJoinFilters"/>
+        GROUP BY tm1.std_tag_id, tm2.std_tag_id
+        ORDER BY jobCount DESC, tm1.std_tag_id, tm2.std_tag_id
+    </select>
+</mapper>

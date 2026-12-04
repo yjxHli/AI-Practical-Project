@@ -1,0 +1,14 @@
+filebeat.inputs:
+  - type: filestream
+    id: app-json
+    paths:
+      - /var/log/app/*.json
+    parsers:
+      - ndjson:
+          target: ""
+          add_error_key: true
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+
+logging.level: info

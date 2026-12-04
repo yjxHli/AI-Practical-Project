@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.SkillRankingMapper">
+
+    <!--
+      技能热度排行口径（REQ-32/AC-96，与看板技能热度同源 ASM-10）：
+      频次=当期标签关键词出现次数；薪资溢价=标签岗位均薪÷全岗位均薪；增速=同比。
+      统计口径=去重+废弃排除+打标完成（StatsQueryPolicy.LABELED_JOB），经标签映射关联标准标签。
+      筛选维度（区域/行业/岗位族）与看板其他统计一致（REQ-12/AC-14）。
+    -->
+    <sql id="tagJoin">
+        FROM job_record jr
+        JOIN job_tag jt ON jt.job_id = jr.id
+        JOIN tag_mapping tm ON tm.job_tag_id = jt.id AND tm.map_status = 'MAPPED'
+        JOIN std_skill_tag st ON st.id = tm.std_tag_id
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+        <if test="criteria.region != null">
+            AND (jr.province = #{criteria.region} OR jr.work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND jr.industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND jr.job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <sql id="salaryDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="listTagStats" resultType="com.xjy.data.model.SkillTagStat">
+        SELECT st.id AS tagId, st.tag_name AS tagName, COUNT(*) AS frequency,
+               AVG(jr.salary_std) AS avgSalary
+        <include refid="tagJoin"/>
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+        GROUP BY st.id, st.tag_name
+    </select>
+
+    <select id="listTagFrequency" resultType="com.xjy.data.model.TagFrequencyCount">
+        SELECT st.id AS tagId, COUNT(*) AS frequency
+        <include refid="tagJoin"/>
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+        GROUP BY st.id
+    </select>
+
+    <select id="averageSalary" resultType="java.lang.Double">
+        SELECT AVG(salary_std)
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+          AND salary_std IS NOT NULL
+        <include refid="salaryDimensionFilters"/>
+    </select>
+
+    <!--
+      首次出现日期（AC-96）：仅返回首次出现落在本期的标签；由定时汇总表提供，避免全历史聚合。
+      汇总表仅含 LABELED_JOB 口径（与技能排行口径一致）。
+    -->
+    <select id="listFirstSeenDates" resultType="com.xjy.data.model.TagFirstSeen">
+        SELECT s.std_tag_id AS tagId, MIN(s.first_publish_date) AS firstDate
+        FROM stat_tag_first_seen s
+        <where>
+            <if test="criteria.region != null">
+                AND (s.province = #{criteria.region} OR s.work_city = #{criteria.region})
+            </if>
+            <if test="criteria.industry != null">
+                AND s.industry_category = #{criteria.industry}
+            </if>
+            <if test="criteria.jobFamily != null">
+                AND s.job_family = #{criteria.jobFamily}
+            </if>
+        </where>
+        GROUP BY s.std_tag_id
+        HAVING MIN(s.first_publish_date) &gt;= #{criteria.start}
+           AND MIN(s.first_publish_date) &lt;= #{criteria.end}
+    </select>
+</mapper>

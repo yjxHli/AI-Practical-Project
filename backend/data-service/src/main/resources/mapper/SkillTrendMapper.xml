@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.SkillTrendMapper">
+
+    <!--
+      技能热度趋势补充口径（REQ-42/AC-43）：
+      关联岗位按岗位名称分组（同一标签行数=关联岗位数），需求量用于主要岗位 Top3 排序。
+      统计口径经 StatsQueryPolicy.where(scope)，筛选维度与看板一致（REQ-12/AC-14）。
+    -->
+    <sql id="tagJoinFilters">
+        <if test="criteria.region != null">
+            AND (jr.province = #{criteria.region} OR jr.work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND jr.industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND jr.job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="listTagJobNames" resultType="com.xjy.data.model.TagJobNameCount">
+        SELECT st.id AS tagId, jr.job_name AS jobName, COUNT(*) AS count
+        FROM job_record jr
+        JOIN job_tag jt ON jt.job_id = jr.id
+        JOIN tag_mapping tm ON tm.job_tag_id = jt.id AND tm.map_status = 'MAPPED'
+        JOIN std_skill_tag st ON st.id = tm.std_tag_id
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND jr.publish_date &gt;= #{criteria.start}
+          AND jr.publish_date &lt;= #{criteria.end}
+          AND jr.job_name IS NOT NULL
+        <include refid="tagJoinFilters"/>
+        GROUP BY st.id, jr.job_name
+        ORDER BY st.id, count DESC, jr.job_name ASC
+    </select>
+</mapper>

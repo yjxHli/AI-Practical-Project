@@ -1,0 +1,52 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: user-service
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:false}
+  datasource:
+    url: ${USER_DB_URL:jdbc:mysql://localhost:3306/user_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${USER_DB_USERNAME:root}
+    password: ${USER_DB_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+auth:
+  jwt:
+    # 生产环境必须通过环境变量 JWT_SECRET 覆盖（HS256 要求密钥 ≥32 字节）
+    secret: ${JWT_SECRET:dev-only-secret-0123456789abcdef-0123456789}
+    ttl: 2h
+    remember-me-ttl: 7d
+
+xjy:
+  ai-service:
+    base-url: ${AI_SERVICE_BASE_URL:http://localhost:8082}
+
+xxl:
+  job:
+    admin:
+      addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://localhost:8080/xxl-job-admin}
+    access-token: ${XXL_JOB_ACCESS_TOKEN:}
+    executor:
+      appname: user-service
+      port: 9997
+
+# 可观测性：健康检查注册 Nacos，供网关与 Prometheus 采集
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true

@@ -1,0 +1,53 @@
+package com.xjy.ai.config;
+
+import com.xjy.ai.mq.TaggingConsumer;
+import com.xjy.mq.MqTopic;
+import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
+import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
+import org.apache.rocketmq.client.consumer.listener.MessageListenerConcurrently;
+import org.apache.rocketmq.client.exception.MQClientException;
+import org.apache.rocketmq.common.message.MessageExt;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * 打标任务消费者装配：仅当配置 rocketmq.name-server 时启用，订阅 ai-tagging-task。
+ * 消费失败显式重试（最终进入死信），不吞错。
+ * Implements: plan.md#4.4 ai-tagging-task、#1.4 AD-04；spec.md#REQ-56。
+ */
+@Configuration
+@ConditionalOnProperty(name = "rocketmq.name-server")
+public class TaggingTaskConsumerConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(TaggingTaskConsumerConfig.class);
+
+    @Bean(destroyMethod = "shutdown")
+    public DefaultMQPushConsumer taggingTaskMqConsumer(
+            @Value("${rocketmq.name-server}") String nameServer,
+            @Value("${rocketmq.consumer.tagging-group:ai-tagging-consumer}") String consumerGroup,
+            TaggingConsumer taggingConsumer) throws MQClientException {
+        DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(consumerGroup);
+        consumer.setNamesrvAddr(nameServer);
+        consumer.subscribe(MqTopic.AI_TAGGING_TASK.topicName(), "*");
+        consumer.registerMessageListener((MessageListenerConcurrently) (messages, context) -> {
+            for (MessageExt message : messages) {
+                try {
+                    taggingConsumer.consume(new String(message.getBody(), StandardCharsets.UTF_8));
+                } catch (RuntimeException ex) {
+                    log.error("打标任务消费失败，稍后重试 msgId={}, keys={}", message.getMsgId(),
+                            message.getKeys(), ex);
+                    return ConsumeConcurrentlyStatus.RECONSUME_LATER;
+                }
+            }
+            return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
+        });
+        consumer.start();
+        return consumer;
+    }
+}

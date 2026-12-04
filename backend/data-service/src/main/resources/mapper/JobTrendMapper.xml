@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xjy.data.mapper.JobTrendMapper">
+
+    <!--
+      趋势口径：有效职位（StatsQueryPolicy.EFFECTIVE_JOB，AD-09）；时间归属=招聘需求发布日期。
+      筛选维度（区域/行业/岗位族）与看板其他统计一致（REQ-12/AC-14）。
+    -->
+    <sql id="jobDimensionFilters">
+        <if test="criteria.region != null">
+            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+        </if>
+        <if test="criteria.industry != null">
+            AND industry_category = #{criteria.industry}
+        </if>
+        <if test="criteria.jobFamily != null">
+            AND job_family = #{criteria.jobFamily}
+        </if>
+    </sql>
+
+    <select id="countEffectiveJobsByFamilyAndMonth"
+            resultType="com.xjy.data.model.JobFamilyMonthlyCount">
+        SELECT job_family AS jobFamily,
+               YEAR(publish_date) AS year,
+               MONTH(publish_date) AS month,
+               COUNT(*) AS count
+        FROM job_record
+        WHERE ${@com.xjy.data.stats.StatsQueryPolicy@where(criteria.scope)}
+          AND publish_date &gt;= #{criteria.start}
+          AND publish_date &lt;= #{criteria.end}
+        <include refid="jobDimensionFilters"/>
+        GROUP BY job_family, YEAR(publish_date), MONTH(publish_date)
+        ORDER BY YEAR(publish_date), MONTH(publish_date)
+    </select>
+</mapper>

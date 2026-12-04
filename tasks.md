@@ -1,9 +1,9 @@
 ---
 title: "人才智库系统 执行任务拆解 (tasks.md)"
-description: "基于 spec.md v2.24.0（confirmed）与 plan.md v3.21.0 的原子化、有依赖、TDD 顺序、可直接执行的任务清单"
+description: "基于 spec.md v2.48.0（confirmed）与 plan.md v3.76.0 的原子化、有依赖、TDD 顺序、可直接执行的任务清单"
 author: "TDD/SDD 架构师（AI）起草"
 created: "2026-11-26"
-version: "1.5.2"
+version: "1.6.0"
 status: "草案（待评审）"
 category: "tasks"
 tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
@@ -11,7 +11,15 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 
 # 人才智库系统 执行任务拆解 (tasks.md)
 
-> 依据：`spec.md` v2.24.0（confirmed）> `plan.md` v3.21.0 > `constitution.md` v3.2 > `AGENTS.md` v3.2。
+> 依据：`spec.md` v2.48.0（confirmed）> `plan.md` v3.76.0 > `constitution.md` v3.2 > `AGENTS.md` v3.2。
+> v1.6.0 变更（2026-12-04）：**浏览器端解析上限 50MB 与兜底提示（spec v2.48.0 / plan v3.76.0）；补齐 AC-99 任务**——新增 T352~T355（阈值与提示测试、50MB 阈值实现、解析失败兜底提示实现、AC-100 回归记录）与 T356~T358（AI 分析课程技能点匹配：测试、实现、回归）；附录 A 增加 AC-99/AC-100，统计更新为 316 项 / 92 条 AC（92/92）。
+> v1.5.9 变更（2026-12-04）：**复核驳回原因必填（spec v2.47.0 / plan v3.75.0）**——T286 前端复核中心测试增加「驳回原因为空时拦截并提示」断言；T287 实现同步必填校验与操作日志留痕。
+> v1.5.8 变更（2026-12-01）：**系统管理页对齐原型（plan v3.48.0）**——新增 T350~T351：概览卡+标签页布局、账号快捷入口与回归。
+> v1.5.7 变更（2026-12-01）：**真实模型 API 契约与字段映射页改版（plan v3.47.1）**——新增 T347~T349：OpenAI 兼容调用、映射页原型改版、回归。
+> v1.5.6 变更（2026-12-01）：**真实模型接入后打标链路可用性（plan v3.47.0）**——新增 T342~T346：启用即载入运行时、启动自愈、模型选择回退、失败回执与重试幂等释放、回归。
+> v1.5.5 变更（2026-12-01）：**导入页与全局主题对齐原型（plan v3.46.0）**——新增 T337~T341：浅色主题与侧边栏、导入页骨架/KPI、上传与任务列表样式、采集任务前端下线备注、回归。
+> v1.5.4 变更（2026-12-01）：**零有效记录批次修复（spec v2.26.1 / plan v3.45.1）**——新增 T335/T336（测试→实现）：有效记录为 0 时跳过空打标投递并经 ANALYZING 直接 COMPLETED。
+> v1.5.3 变更（2026-12-01）：**A~G 来源表字段全量支持（用户裁决，spec v2.26.0 / plan v3.45.0 / db-design v1.20.0）**——标准字段字典 15→32 项；`company` 新增公司简介/规模/地址 3 列，`job_record` 新增职位状态/职位标签/所属部门/下属人数/关联公司名称/人力资源机构信息/认证/代招关系 8 列；新增 T330~T334（测试先行→实现→回归）。
 > v1.5.2 变更（2026-11-27）：**数据表三次压缩（C2~C5，用户裁决）同步**——db-design v1.16.0：`job_family_correction`→`quality_process_log`（issue_type=CORRECTION）、`review_opinion`→`report.review_opinions_json`（并补 `review_progress_json` 承载展示性进度）、`annual_key_conclusion`→`achievement_ledger`（item_kind）、`tag_pending_item`→`tag_change_log`（SUGGESTION 行+item_status）；**表 34→30、实体 33→29、关系 19→17**；AC-13/63/61/64/07 行为不变，专家评审仍为展示性、不做流程引擎。
 > v1.5.1 变更（2026-11-27）：**数据表二次压缩（C1，用户裁决）同步**——db-design v1.15.0：`model_route_policy` 并入 `model_config`（route_role / route_trigger_json / route_enabled，主备唯一性与启停由应用层校验）；**表 35→34、实体 34→33，关系保持 19**。REQ-68/AC-70 行为不变，T111/T112 任务内容无需调整。
 > v1.5.0 变更（2026-11-27）：**数据库表数量压缩（方案 B，用户裁决）同步**——db-design v1.14.0：role 常量化（代码常量 + CK-23 校验）；login_audit/field_mapping/collect_run/review_progress 分别并入 operation_log/import_task/import_task/adjustment_window；两张标签同步表合并为 tag_sync、两张技能点标签链合并为 skill_point_tag_link；**表 42→35、实体 40→34、关系 22→19**（编号留空不重排）。任务侧同步 T024（登录审计落 operation_log，log_type=LOGIN）；字段映射/采集执行/评审进度相关任务以 `import_task.mapping_json` / `import_task` 采集字段 / `adjustment_window.review_stages_json` 为准。
@@ -78,6 +86,7 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 | Phase 7 | M7 | 报告成果 + 模型配置完整版 + 可观测性与收尾 |
 
 - **TDD 配对规则**：每组功能 = 测试任务（先）→ 实现任务（后）→ 前端测试（先）→ 前端实现（后）→ 里程碑 E2E 冒烟（最后）。严禁实现先于测试。
+- **E2E 执行约定（2026-11-30 用户指示）**：全量 E2E 不需要在项目实施流程中强制运行；Playwright 用例默认以 `E2E_ENABLED!=1` 全部跳过，交付时按需定向运行受影响里程碑的 E2E 并记录证据；跳过不等于通过。
 - **阶段组织**：按 plan §6.1 里程碑划分（tasks-prompt 允许阶段不限于层序）；每阶段内部严格 TDD 顺序，跨阶段依赖只向后引用，不制造循环。
 - **[P] = 与其前置依赖无耦合、可与其他 [P] 任务并行**。无 [P] 标记的任务按序执行或以其依赖为准。
 - 任务粒度均为 [Size: S] 或 [Size: M]（无 L）。
@@ -99,7 +108,7 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 - [ ] T009 [NFR-02] [ARCH-AD-02] [Phase 1] [Size: S] 编写网关限流测试：超阈值返回 429、`/api/v1/imports/upload/**` 放开阈值不被限。 依赖：T006。 文件：`gateway-service/src/test/java/<pkg>/filter/RateLimitFilterTest.java`。 验证：测试全绿。 完成判据：429 响应含 traceId 与友好文案。（基础设施守护类，无直接 AC） 来源：`plan.md#1.4 AD-06`、`plan.md#3.2`；`spec.md#NFR-02`。
 - [ ] T010 [NFR-02] [Phase 1] [Size: S] 实现 Redis 限流计数过滤器（通过 T009）。 依赖：T009。 文件：`gateway-service/src/main/java/<pkg>/filter/RateLimitFilter.java`。 验证：T009 全绿。 完成判据：限流规则走 Nacos 配置，上传路径豁免生效。 来源：同 T009。
 - [ ] T011 [REQ-64] [AC-66] [ARCH-AD-02] [Phase 1] [Size: S] 编写网关审计拦截测试：按请求路径映射操作内容（路径映射文案+关键参数摘要）、非审计路径不误产生、生成 audit-log MQ 消息（账号/时间/内容）。 依赖：T006、T013。 文件：`gateway-service/src/test/java/<pkg>/filter/AuditFilterTest.java`。 验证：测试全绿。 完成判据：路径→操作映射表可审计扩展，消息体字段与 plan §4.3 一致。 来源：`plan.md#4.3 审计`、`plan.md#1.4 AD-02`；`spec.md#REQ-64, AC-66`。
-- [ ] T012 [REQ-64] [AC-66] [Phase 1] [Size: M] 实现审计拦截与 audit-log 生产（通过 T011）：路径映射配置、MQ 异步推送 user-service（不采用各服务自产审计）。 依赖：T011。 文件：`gateway-service/src/main/java/<pkg>/filter/AuditFilter.java`、`gateway-service/src/main/java/<pkg>/config/AuditPathMapping.java`。 验证：T011 全绿。 完成判据：审计产生点唯一在网关，消息进 `audit-log` Topic。 来源：`plan.md#2.1`、`plan.md#4.3`（用户裁决 2026-11-24）。
+- [ ] T012 [REQ-64] [AC-66] [Phase 1] [Size: M] 实现审计拦截与 audit-log 生产（通过 T011）：路径映射配置、MQ 异步推送 user-service（不采用各服务自产审计；**导入数据版本审计例外：由 T089 `ImportAuditService` 产生**，2026-11-27 用户裁决）。 依赖：T011。 文件：`gateway-service/src/main/java/<pkg>/filter/AuditFilter.java`、`gateway-service/src/main/java/<pkg>/config/AuditPathMapping.java`。 验证：T011 全绿。 完成判据：操作审计产生点唯一在网关（导入数据版本审计例外见 T089），消息进 `audit-log` Topic。 来源：`plan.md#2.1`、`plan.md#4.3`（用户裁决 2026-11-24）。
 - [ ] T013 [ARCH-AD-04] [UH-18] [AC-57] [Phase 1] [Size: S] 编写 MQ 基础件测试：5 类 Topic（ai-tagging-task/result、suggestion-task/result、audit-log、tag-changed、死信）收发封装、消费幂等（业务键 Redis setnx/DB 唯一）重复投递仅生效 1 次、重试上限进死信。 依赖：T001。 文件：`common/src/test/java/<pkg>/mq/IdempotentConsumerTest.java`、`common/src/test/java/<pkg>/mq/MqTemplateTest.java`。 验证：测试全绿（含重复投递断言）。 完成判据：幂等断言覆盖 UH-18，死信可观测。 来源：`plan.md#1.4 AD-04`、`plan.md#4.4`、`plan.md#5.2 ⑥`；`spec.md#AC-57`。
 - [ ] T014 [ARCH-AD-04] [Phase 1] [Size: M] 实现 RocketMQ 收发封装、IdempotentConsumer 与重试/死信配置（通过 T013）。 依赖：T013。 文件：`common/src/main/java/<pkg>/mq/*.java`。 验证：T013 全绿。 完成判据：仅 5 类 Topic（§4.4 清单外零新增），消费者可复用幂等注解/切面。 来源：`plan.md#4.4`。
 - [ ] T015 [ARCH-AD-05] [Phase 1] [Size: S] 搭建 XXL-Job 接入骨架：注册 6 类 Job 清单占位（导入超时清理/审计 90 天清理/打标失败重试扫描/配额月度统计/大文件分批编排+对账/**采集任务定时执行**）与 java.time.Clock Bean（骨架配置类，豁免 TDD）。 依赖：T001。 文件：`common/src/main/java/<pkg>/time/ClockConfig.java`、各服务 `config/XxlJobConfig.java`。 验证：应用启动注册成功，Job 控制台可见占位。 完成判据：6 类 Job 注册点就绪（plan AD-05 v3.3 恢复 XXL-Job，v3.7 增采集第 6 类），业务逻辑由后续任务填充；时间一律走 Clock 注入。 来源：`plan.md#1.4 AD-05`、`plan.md#4.4`。
@@ -155,8 +164,8 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 
 - [ ] T284 [REQ-74] [AC-92] [Phase 1] [Size: M] 编写关键操作双人复核测试：复核单状态机（待复核→已复核/已驳回）、复核人=提交人本人被拒绝、高风险清单覆盖（账号创建/停用/密码重置、角色与权限变更、模型 Key 配置、参数配置、备份恢复）、复核通过后动作生效、驳回不生效、复核与驳回均留痕入操作日志；**模型 Key 复核通过后由 user-service 编排调用 ai-service `/internal/ai/model-config/apply` 生效；生效失败显式记录操作日志并告警、复核单保持"已复核"不回退**；**参数配置复核通过后经 Nacos OpenAPI 发布（不写 sys_param）**。 依赖：T028、T030。 文件：`user-service/src/test/java/<pkg>/service/ApprovalServiceTest.java`、`user-service/src/test/java/<pkg>/controller/ApprovalControllerTest.java`。 验证：测试全绿（六类角色×复核权限断言）。 完成判据：AC-92 用例名直引，三员分立（系统管理员提交→安全管理员复核）断言齐备，生效失败路径断言齐备。 来源：`spec.md#REQ-74, AC-92`（v2.22）；`plan.md#1.4 AD-14/AD-17`。
 - [ ] T285 [REQ-74] [AC-92] [Phase 1] [Size: M] 实现关键操作双人复核（通过 T284）：复核单表与状态机、ApprovalService、`/api/v1/admin/approvals`（**POST 提交复核**/列表/通过/驳回）、高危操作改造为"提交复核→通过后生效"、复核权限点校验（复核人≠提交人）、通过后编排生效（模型 Key→ai-service apply；参数→Nacos 发布），生效失败记操作日志+告警且不回退复核单。 依赖：T284。 文件：`user-service/src/main/java/<pkg>/service/ApprovalService.java`、`user-service/src/main/java/<pkg>/controller/ApprovalController.java`、`user-service/src/main/java/<pkg>/model/Approval.java`。 验证：T284 全绿。 完成判据：高危操作未经复核不生效（失败显式），复核留痕可查，生效失败告警可观测。 来源：同 T284；`plan.md#3.2 /admin/approvals`、`plan.md#2.5`。
-- [ ] T286 [REQ-74] [AC-92] [Phase 1] [Size: S] [P] 编写前端复核中心测试：系统管理页复核单列表（待复核/已复核/已驳回）、通过/驳回交互与备注、非复核权限角色不可见复核入口、提交人本人不能复核自己。 依赖：T285。 文件：`frontend/src/views/admin/ApprovalPanel.test.ts`。 验证：Vitest 全绿。 完成判据：AC-92 交互断言齐备。 来源：`spec.md#REQ-74`；`plan.md#3.1 /admin`。
-- [ ] T287 [REQ-74] [AC-92] [Phase 1] [Size: S] 实现前端复核中心（通过 T286）：`frontend/src/views/admin/ApprovalPanel.vue`、`frontend/src/api/approvals.ts`，高风操作提交后提示"待复核"。 依赖：T286、T044。 文件：`frontend/src/views/admin/ApprovalPanel.vue`、`frontend/src/api/approvals.ts`。 验证：T286 全绿。 完成判据：复核中心在系统管理页按权限点显隐。 来源：同 T286。
+- [ ] T286 [REQ-74] [AC-92] [Phase 1] [Size: S] [P] 编写前端复核中心测试：系统管理页复核单列表（待复核/已复核/已驳回）、通过/驳回交互、驳回原因必填（空原因拦截并提示）、非复核权限角色不可见复核入口、提交人本人不能复核自己。 依赖：T285。 文件：`frontend/src/views/admin/ApprovalPanel.test.ts`。 验证：Vitest 全绿。 完成判据：AC-92 交互断言齐备。 来源：`spec.md#REQ-74`；`plan.md#3.1 /admin`。
+- [ ] T287 [REQ-74] [AC-92] [Phase 1] [Size: S] 实现前端复核中心（通过 T286）：`frontend/src/views/admin/ApprovalPanel.vue`、`frontend/src/api/approvals.ts`，高风操作提交后提示"待复核"，驳回时强制填写原因并随结论记入日志。 依赖：T286、T044。 文件：`frontend/src/views/admin/ApprovalPanel.vue`、`frontend/src/api/approvals.ts`。 验证：T286 全绿。 完成判据：复核中心在系统管理页按权限点显隐。 来源：同 T286。
 
 ### 1.3.2 参数配置（Nacos，AD-17，v2.22 裁决 2026-11-26）
 
@@ -268,6 +277,67 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 - [ ] T298 [REQ-75] [REQ-76] [AC-93] [AC-94] [Phase 2] [Size: M] 编写前端采集任务与质量规则页测试：采集任务列表/新增编辑/执行记录/手动触发、手工补录表单（来源+链接必填）、清洗规则启停与台账查询。 依赖：T289、T297。 文件：`frontend/src/views/import/CollectPanel.test.ts`、`frontend/src/views/import/QualityRules.test.ts`。 验证：Vitest 全绿。 完成判据：AC-93/AC-94 交互断言齐备。 来源：`spec.md#REQ-75/76`。
 - [ ] T299 [REQ-75] [REQ-76] [AC-93] [AC-94] [Phase 2] [Size: M] 实现前端采集任务与质量规则页（通过 T298）：`frontend/src/views/import/CollectPanel.vue`、`frontend/src/views/import/QualityRules.vue`、`frontend/src/api/collect.ts`、`frontend/src/api/quality.ts`。 依赖：T298。 文件：`frontend/src/views/import/CollectPanel.vue`、`frontend/src/views/import/QualityRules.vue`、`frontend/src/api/collect.ts`、`frontend/src/api/quality.ts`。 验证：T298 全绿。 完成判据：采集与质量功能在数据导入页按权限点显隐（数据分析员）。 来源：同 T298。
 
+### 2.9 导入与分析页面对齐原型 UI（2026-12-01 用户裁决，plan v3.43.0）
+
+- [x] T322 [REQ-06] [AC-56] [AC-80] [Phase 2] [Size: M] 编写导入自动分析预览测试：已完成任务四阶段全部完成；分析中/失败按任务状态推导阶段；指标口径=本批次有效记录；模型版本缺失为 null；任务不存在 404。 依赖：T089。 文件：`data-service/src/test/java/<pkg>/service/ImportAnalysisServiceTest.java`。 验证：表格驱动全绿。 完成判据：AC-80 用例名直引，阶段状态与指标断言齐备。
+- [x] T323 [REQ-06] [AC-80] [Phase 2] [Size: S] 实现导入自动分析预览（通过 T322）：`GET /api/v1/imports/tasks/{id}/analysis`（不新增表，阶段由任务状态推导）。 依赖：T322。 文件：`data-service/src/main/java/<pkg>/service/ImportAnalysisService.java`、`data-service/src/main/java/<pkg>/controller/ImportAnalysisController.java`。 验证：T322 全绿。 完成判据：接口契约与 plan v3.43.0 一致。
+- [x] T324 [AC-56] [AC-80] [Phase 2] [Size: M] 编写导入三步页面组件测试：校验结果页（复用批次结果+异常导出+进入分析）、分析预览页（四阶段/指标/Top 技能/失败提示/刷新）、完成摘要页（任务编号/有效记录/质量/继续导入），及五步流程编排。 依赖：T323。 文件：`frontend/src/views/import/StepValidatePanel.test.ts`、`StepAnalysisPanel.test.ts`、`StepCompletePanel.test.ts`、`frontend/src/views/ImportView.test.ts`。 验证：Vitest 全绿。 完成判据：AC-56/AC-80 交互断言齐备。
+- [x] T325 [AC-56] [AC-80] [Phase 2] [Size: M] 实现导入三步页面与编排（通过 T324）：校验结果/分析预览/完成摘要组件 + `api/imports.ts` 新增分析预览与异常导出 + ImportView 五步编排。 依赖：T324。 文件：`frontend/src/views/import/StepValidatePanel.vue`、`StepAnalysisPanel.vue`、`StepCompletePanel.vue`、`frontend/src/views/ImportView.vue`。 验证：T324 全绿。 完成判据：保留 spec 自动流程，不新增“开始自动分析/确认并完成导入”按钮。
+- [x] T326 [AC-56] [AC-80] [Phase 2] [Size: S] 执行导入模块回归并更新记录：后端 `mvn -q test`、前端 `npm test`、浏览器核对三步页面渲染。 依赖：T325。 文件：`docs/verify/full-AC-regression.md`。 验证：全量测试通过。 完成判据：回归数字与页面核对记录同步。
+- [x] T327 [REQ-03] [AC-86] [AC-87] [Phase 2] [Size: M] 编写上传步骤交互测试：选择文件后仅展示文件卡片（名称/大小/已就绪）不立即上传；未选文件时“下一步”禁用；点击“下一步：字段映射”才执行分片上传并抛出任务。 依赖：T061。 文件：`frontend/src/components/ChunkUploader.test.ts`。 验证：Vitest 全绿。 完成判据：AC-86/AC-87 交互断言齐备。
+- [x] T328 [REQ-04] [AC-05] [AC-78] [Phase 2] [Size: M] 编写字段映射页增强测试：文件信息条（名称/大小/记录数）、自动匹配进度、匹配方式/示例值/状态列、待确认字段警告条。 依赖：T077。 文件：`frontend/src/views/import/MappingPanel.test.ts`。 验证：Vitest 全绿。 完成判据：AC-78 展示断言齐备。
+- [x] T329 [REQ-04] [AC-05] [AC-78] [Phase 2] [Size: M] 实现上传与映射页增强（通过 T327/T328）：拖拽上传与文件卡片、映射文件信息条与表格增列；`MappingViewVO` additive 返回文件名/大小/记录数。 依赖：T327、T328。 文件：`frontend/src/components/ChunkUploader.vue`、`frontend/src/views/import/MappingPanel.vue`、`data-service/src/main/java/<pkg>/model/MappingViewVO.java`。 验证：T327/T328 全绿。 完成判据：保持 Excel/CSV 与 3GB 上限，不引入 JSON/示例数据。
+
+### 2.10 A~G 来源表字段全量支持（2026-12-01 用户裁决，plan v3.45.0 / db-design v1.20.0）
+
+- [x] T330 [REQ-04] [REQ-70] [AC-04] [AC-81] [Phase 2] [Size: M] 编写字段字典与别名扩展测试：标准字典 32 项且含全部新增 key/label；A~G 新表头（公司简介/规模/地址、职位状态/标签、所属部门、下属人数、关联公司名称、人力资源机构信息/认证、代招关系认证、所在省份/区域/工作地址/福利/联系人/电话）均解析为对应字段；原"未建模字段不入库"用例改为"全部字段入库"。 依赖：T311。 文件：`data-service/src/test/java/<pkg>/service/ImportFileParserTest.java`、`data-service/src/test/java/<pkg>/controller/ImportSpecControllerTest.java`、`data-service/src/test/java/<pkg>/service/TraceabilityServiceTest.java`。 验证：TDD 先红。 完成判据：字典 32 项与别名全绿。
+- [x] T331 [REQ-04] [REQ-70] [Phase 2] [Size: S] 实现字段字典与别名扩展（通过 T330）：`ImportFileParser.standardFields()` 15→32，`headerAliases()` 补 11 个新表头，职位标签解析为 `jobTags`。 依赖：T330。 文件：`data-service/src/main/java/<pkg>/service/ImportFileParser.java`。 验证：T330 全绿。 完成判据：映射页别名预匹配命中新增表头。
+- [x] T332 [REQ-04] [AC-56] [Phase 2] [Size: M] 编写新字段落库测试：job_record 写入 8 个新列原文；company upsert 写入公司简介/规模/地址且不覆盖已有非空值。 依赖：T082。 文件：`data-service/src/test/java/<pkg>/service/ImportValidateServiceTest.java`。 验证：TDD 先红。 完成判据：实体字段与 SQL 映射断言齐备。
+- [x] T333 [REQ-04] [AC-56] [Phase 2] [Size: M] 实现新字段落库（通过 T332）：`JobRecordEntity`/`CompanyRef` 扩展字段，`ImportValidateMapper.xml` 增列，`ensureCompany` 以 COALESCE 缺省填充企业资料，`schema-dev.sql` 与迁移脚本同步。 依赖：T332。 文件：`JobRecordEntity.java`、`CompanyRef.java`、`ImportValidateService.java`、`mapper/ImportValidateMapper.xml`、`deploy/mysql/schema-dev.sql`、`data-service/src/main/resources/db/alter-job-record-extended-fields.sql`。 验证：T332 全绿。 完成判据：已有库执行迁移后列可用。
+- [x] T334 [AC-56] [AC-81] [Phase 2] [Size: S] 执行字段扩展回归并更新记录：后端全量 `mvn -q test`、前端 `npm test`、浏览器上传 A~G 样例核对新增字段映射与入库。 依赖：T331、T333。 文件：`docs/verify/full-AC-regression.md`。 验证：全量测试通过。 完成判据：回归数字与核对记录同步。
+- [x] T335 [REQ-05] [AC-56] [Phase 2] [Size: S] 编写零有效记录批次测试：全部行缺失必填字段时，不写正式表、不投递打标任务，任务经 ANALYZING 直接 COMPLETED，保存映射接口正常返回。 依赖：T082。 文件：`data-service/src/test/java/<pkg>/service/ImportValidateServiceTest.java`。 验证：TDD 先红。 完成判据：dispatch 零调用与状态迁移断言齐备。
+- [x] T336 [REQ-05] [AC-56] [Phase 2] [Size: S] 实现零有效记录批次处理（通过 T335）：`validRecords=0` 时跳过空批次投递并按状态机直接完成。 依赖：T335。 文件：`data-service/src/main/java/<pkg>/service/ImportValidateService.java`。 验证：T335 全绿。 完成判据：前端不再出现“系统繁忙”，校验结果显式展示缺失原因。
+
+### 2.11 导入页与全局主题对齐原型（2026-12-01 用户裁决，plan v3.46.0）
+
+- [x] T337 [REQ-40] [Phase 2] [Size: S] 全局浅色主题：内容区浅底、白色顶栏、深蓝侧边栏与侧边栏文字/高亮变量；登录页保持独立深色视觉。 文件：`frontend/src/styles/index.css`、`frontend/src/layouts/MainLayout.vue`。 验证：`MainLayout.test.ts` 全绿。
+- [x] T338 [REQ-55] [AC-83] [Phase 2] [Size: M] 重构导入页骨架：页面头 + 三张 KPI 卡 + 左侧导入任务卡（五步流程 + 向导插槽）+ 右侧导入规范/最近导入任务/字段识别说明。 文件：`frontend/src/views/ImportView.vue`、`frontend/src/views/import/ImportOverview.vue`。 验证：`ImportOverview.test.ts`、`ImportView.test.ts` 全绿。
+- [x] T339 [REQ-03] [AC-86] [Phase 2] [Size: S] 上传区与任务列表对齐原型：拖拽区图标/选择文件按钮/三项能力说明；最近导入任务改紧凑卡片列表（保留全部 testid）。 文件：`frontend/src/components/ChunkUploader.vue`、`frontend/src/views/import/TaskList.vue`。 验证：`ChunkUploader.test.ts`、`TaskList.test.ts` 全绿。
+- [x] T340 [REQ-75] [Phase 2] [Size: S] 采集任务与手工补录板块前端下线并备注：移除 `CollectPanel` 使用，保留组件与后端接口，注释说明待产品确认。 文件：`frontend/src/views/ImportView.vue`。 验证：页面不再渲染采集任务；`ImportView.test.ts` 全绿。
+- [x] T341 [AC-56] [AC-81] [Phase 2] [Size: S] 导入页主题改造回归：前端全量 `npm test` 与浏览器核对导入页布局/配色。 文件：`docs/verify/full-AC-regression.md`。 验证：全量测试通过。 完成判据：无布局回退与测试回归。
+
+### 2.12 真实模型接入后打标链路可用性（2026-12-01 用户裁决，plan v3.47.0）
+
+- [x] T342 [REQ-67] [AC-69] [Phase 3] [Size: S] 启用/修改已启用模型即载入运行时，停用移出运行时；服务启动自动载入已启用模型。 文件：`ai-service/src/main/java/<pkg>/service/ModelAdminService.java`、`ModelRuntimeRegistry.java`。 验证：`ModelAdminServiceTest` 全绿（启用即载入、启动载入、密文损坏显式 503）。
+- [x] T343 [REQ-68] [AC-70] [Phase 3] [Size: S] 路由策略未启用时优先选择最新“已启用且已载入运行时”的模型，避免真实模型启用后仍调用旧测试模型。 文件：`ai-service/src/main/java/<pkg>/service/ModelRouteService.java`。 验证：`ModelRouteServiceTest` 全绿（含新增回退用例）。
+- [x] T344 [REQ-56] [AC-57] [Phase 3] [Size: S] 打标重试耗尽回发 FAILED 回执（含根因），data-service 将任务置失败而非永久分析中；无记录失败回执同样置任务失败。 文件：`ai-service/src/main/java/<pkg>/mq/TaggingConsumer.java`、`data-service/src/main/java/<pkg>/mq/TaggingResultConsumer.java`。 验证：`TaggingConsumerTest`、`TaggingResultConsumerTest` 全绿。
+- [x] T345 [REQ-56] [AC-57] [Phase 3] [Size: S] 人工重试释放批次消费幂等键（task/result），确保重投消息重新处理。 文件：`data-service/src/main/java/<pkg>/service/TaggingRetryService.java`、`common/src/main/java/<pkg>/mq/IdempotentGuard.java`、`RedisIdempotentGuard.java`。 验证：`TaggingRetryServiceTest` 全绿。
+- [x] T346 [AC-56] [AC-57] [Phase 3] [Size: S] 打标链路回归并记录：后端全量 `mvn -q test`；重启 ai/data 服务后配置模型→导入→分析验证。 文件：`docs/verify/full-AC-regression.md`。 验证：全量测试通过。 完成判据：模型启用后无需手动 apply 即可完成打标。
+
+### 2.13 真实模型 API 契约与字段映射页改版（2026-12-01 用户裁决，plan v3.47.1）
+
+- [x] T347 [REQ-67] [AC-12] [Phase 3] [Size: M] 模型调用按接入方式分流：API 模式使用 OpenAI 兼容 `/chat/completions` 契约并解析 choices/usage，兼容代码围栏与 DeepSeek 模型名回退；LOCAL 保持原 `{prompt}` 契约。 文件：`ai-service/src/main/java/<pkg>/client/ModelHttpClient.java`、`model/AppliedModelConfig.java`。 验证：`ModelHttpClientTest` 新增 API 模式用例全绿。
+- [x] T348 [REQ-04] [AC-78] [Phase 2] [Size: M] 字段映射页按原型改版：任务/阶段摘要、文件条 + 自动匹配进度、六列表格与彩色状态标签、底部字段统计与影响说明；匹配方式统一为自动匹配/规则解析/AI 语义匹配/人工匹配。 文件：`frontend/src/views/import/MappingPanel.vue`、`MappingPanel.test.ts`。 验证：`MappingPanel.test.ts` 全绿。
+- [ ] T349 [AC-12] [AC-56] [Phase 3] [Size: S] 模型与映射页回归：后端 `mvn -q test`、前端 `npm test`，重启 ai-service 后启用真实模型→导入→分析验证。 文件：`docs/verify/full-AC-regression.md`。 验证：全量测试通过。 完成判据：真实模型（API 模式）可完成打标。
+
+### 2.14 系统管理页对齐原型（2026-12-01 用户裁决，plan v3.48.0）
+
+- [x] T350 [REQ-63] [AC-75] [Phase 1] [Size: M] 系统管理页改版：标题/说明 + 操作日志/新增账号入口；四张概览卡（账号/角色/数据源/今日在线）；账号与角色（账号列表 + 角色分布 + 权限矩阵）/ 参数配置 / 标签体系 / AI 大模型配置 / 操作日志标签页，按权限点显隐。 文件：`frontend/src/views/AdminView.vue`、`frontend/src/views/admin/AccountPanel.vue`。 验证：前端全量测试通过（账号面板暴露新增账号入口）。
+- [x] T351 [AC-75] [Phase 1] [Size: S] 系统管理页回归：`npm test` 全量通过，账号/模型/权限/审计功能区在新布局下可用。 文件：`docs/verify/full-AC-regression.md`。 验证：全量测试通过。 完成判据：标签页切换不丢失原有权限显隐。
+
+### 2.15 浏览器端解析上限 50MB 与兜底提示（2026-12-04 用户确认，spec v2.48.0 / plan v3.76.0）
+
+- [ ] T352 [REQ-03] [AC-100] [Phase 2] [Size: S] 编写前端导入文件阈值与提示测试：49MB/50MB/51MB 边界；>50MB 显示「文件较大，仅执行体积校验与分批提示，解析由后台处理」且不调用本地解析库；≤50MB 进入五步流程；模拟解析异常显示兜底提示「前端解析受限，请转后台处理」并保留原因；控制台 0 错误。 依赖：T071、T098。 文件：`frontend/src/components/ChunkUploader.test.ts`、`frontend/src/views/import/ImportView.test.ts`。 验证：Vitest 全绿。 完成判据：AC-100 交互断言齐备。 来源：`spec.md#AC-100, NFR-12`；`plan.md#AD-10, v3.76.0`。
+- [ ] T353 [REQ-03] [AC-100] [Phase 2] [Size: S] 实现前端 50MB 解析阈值与超限提示（通过 T352）：`FRONTEND_PARSE_LIMIT_MB=50`，>50MB 不调用本地解析库，显示「文件较大，仅执行体积校验与分批提示，解析由后台处理」，保留体积校验与分批提示；50MB 边界按 ≤ 处理。 依赖：T352。 文件：`frontend/src/components/ChunkUploader.vue`、`frontend/src/config/import.ts`。 验证：T352 全绿。 完成判据：超限文件不产生本地解析结果、不伪造成功。 来源：同 T352。
+- [ ] T354 [REQ-03] [AC-100] [Phase 2] [Size: S] 实现浏览器端解析失败兜底提示（通过 T352）：捕获本地解析异常，显示 `PARSE_FAILED_FALLBACK` 文案「前端解析受限，请转后台处理」并保留失败原因，不伪造成功。 依赖：T352、T353。 文件：`frontend/src/views/import/ImportView.vue`、`frontend/src/api/imports.ts`。 验证：T352 全绿。 完成判据：异常路径有明确用户提示与诊断信息。 来源：同 T352。
+- [ ] T355 [AC-100] [Phase 2] [Size: S] 执行浏览器端解析阈值回归并更新记录：≤50MB 完整五步、>50MB 提示、模拟解析异常兜底、控制台 0 错误；同步 AC 覆盖表与回归文档。 依赖：T352、T353、T354。 文件：`docs/verify/full-AC-regression.md`。 验证：Vitest/Playwright 通过并产出记录。 完成判据：AC-100 可追溯。 来源：同 T352。
+
+### 2.16 AI 分析课程技能点匹配（AC-99，spec v2.40 / plan v3.49）
+
+- [ ] T356 [REQ-56] [REQ-18] [AC-99] [Phase 3] [Size: M] 编写 AI 分析课程技能点匹配测试：curriculum 内部接口返回技能点所属课程/模块/名称与关联标签；data-service 分析时随样本透传 `courseSkillPoints`；ai-service 输出命中技能点 `matchedSkillPoints`（含依据）与新兴技能 `emergingSkills`；非计算机岗位不进入标签统计与 AI 样本；课程技能点不可用时显式 `UNAVAILABLE`，不伪造覆盖结论。 依赖：T116、T193。 文件：`data-service/src/test/java/<pkg>/service/ImportAnalysisServiceTest.java`、`ai-service/src/test/java/<pkg>/service/AiAnalysisClientTest.java`。 验证：测试全绿。 完成判据：AC-99 用例名直引。 来源：`spec.md#REQ-56/REQ-18, AC-99`；`plan.md#v3.49.0`。
+- [ ] T357 [REQ-56] [AC-99] [Phase 3] [Size: M] 实现课程技能点匹配链路（通过 T356）：curriculum-service 新增 `GET /internal/course/skill-points`；data-service `POST /imports/tasks/{id}/analysis` 增加 `courseSkillPoints` 字段；ai-service 提示词与预览 VO 增加 `matchedSkillPoints`/`emergingSkills`，课程服务不可用时显式 `UNAVAILABLE`。 依赖：T356。 文件：`curriculum-service/src/main/java/<pkg>/controller/InternalCourseController.java`、`data-service/src/main/java/<pkg>/service/ImportAnalysisService.java`、`ai-service/src/main/java/<pkg>/service/AiAnalysisClient.java`。 验证：T356 全绿。 完成判据：步骤 4 展示技能点命中与新兴技能预警。 来源：同 T356。
+- [ ] T358 [AC-99] [Phase 3] [Size: S] 执行 AC-99 回归并更新记录：导入→AI 分析→步骤 4 技能点命中/新兴技能展示；非计算机岗位排除；课程服务不可用显式提示。 依赖：T357。 文件：`docs/verify/full-AC-regression.md`。 验证：E2E/契约测试通过并产出记录。 完成判据：AC-99 可追溯。 来源：同 T356。
+
 ---
 
 ## 3. Phase 3 —— M3 异步 AI 打标 + 标签治理 + 数据质量
@@ -326,7 +396,7 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 - [ ] T146 [REQ-08] [AC-10] [Phase 3] [Size: S] 实现标签映射校正 UI（通过 T145）。 依赖：T145。 文件：`frontend/src/views/admin/TagMappingPanel.vue`。 验证：T145 全绿。 完成判据：与后端接口一致。 来源：同 T145。
 - [ ] T147 [REQ-57] [AC-59] [REQ-11] [AC-13] [Phase 3] [Size: M] 编写数据质量管理页测试（/data-quality）：记录编辑/删除、重复标记取消/重新标记、岗位族人工校正；AI 协同/软数智云标记不可修改的界面表现（无修改入口）。 依赖：T138、T140。 文件：`frontend/src/views/DataQualityView.test.ts`。 验证：Vitest 全绿。 完成判据：AC-59/AC-13 交互断言齐备。 来源：`spec.md#REQ-57/11, AC-59, AC-13`。
 - [ ] T148 [REQ-57] [AC-59] [Phase 3] [Size: M] 实现数据质量管理页（通过 T147）。 依赖：T147。 文件：`frontend/src/views/DataQualityView.vue`、`frontend/src/api/dataQuality.ts`。 验证：T147 全绿。 完成判据：维护操作触发审计留痕提示。 来源：同 T147。
-- [ ] T149 [AC-08, AC-09, AC-10, AC-11, AC-12, AC-13, AC-57, AC-58, AC-59, AC-67, AC-84, AC-85] [Phase 3] [Size: M] 执行 M3 端到端冒烟与 AC 回归记录（Playwright）：导入→异步打标→结果与分析指标→标签新增/合并/校正→数据质量管理→统计口径（标注完成前后/重复标记/岗位族）核对。 依赖：T110、T112、T114、T116、T118、T120、T122、T124、T126、T128、T130、T132、T134、T136、T138、T140、T142、T144、T146、T148。 文件：`e2e/m3-tagging.spec.ts`、`docs/verify/M3-AC-regression.md`。 验证：Playwright 全绿并产出 AC 回归记录。 完成判据：M3 范围 12 条 AC 逐条有结论，INV-03/04/09 不变量有人工核对记录。 来源：`plan.md#6.1 M3`；`spec.md` 对应 AC。
+- [ ] T149 [AC-08, AC-09, AC-10, AC-11, AC-12, AC-13, AC-57, AC-58, AC-59, AC-67, AC-84, AC-85] [Phase 3] [Size: M] 执行 M3 端到端冒烟与 AC 回归记录（Playwright）：导入→异步打标→结果与分析指标→标签新增/合并/校正→数据质量管理→统计口径（标注完成前后/重复标记/岗位族）核对。 依赖：T110、T112、T114、T116、T118、T120、T122、T124、T126、T128、T130、T132、T134、T136、T138、T140、T142、T144、T146、T148。 文件：`e2e/m3-tagging.spec.ts`、`docs/verify/M3-AC-regression.md`。 验证：Playwright 全绿并产出 AC 回归记录。 完成判据：M3 范围 12 条 AC 逐条有结论，INV-03/04/09 不变量有人工核对记录。 来源：`plan.md#6.1 M3`；`spec.md` 对应 AC。 **状态（2026-11-29）：未实现（阻塞）**——脚本与 AC 回归记录已交付，但因 Redis/RocketMQ/Nacos/Docker 缺失、E2E 账号与记录 ID 未提供，Playwright 未执行，完成判据未满足；恢复条件见 `docs/verify/M3-AC-regression.md`。
 
 ---
 
@@ -334,10 +404,10 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 
 ### 4.1 统计口径与计算核心
 
-- [ ] T150 [INV-06] [AC-15] [AC-16] [AC-17] [Phase 4] [Size: M] 编写同比/环比计算表格驱动测试：同比 =(本期−同期)/同期×100%、环比 =(本期−上期)/上期×100%；同期/上期为 0 或无数据→显式"无法计算"（yoyComputable=false）禁止显示 0%（AC-17/UH-06）；季度对季度、年度对年度口径（AC-15/16）。 依赖：无。 文件：`data-service/src/test/java/<pkg>/stats/StatsCalculatorTest.java`。 验证：表格驱动全绿（plan §5.2 ② 四组用例）。 完成判据：AC-15/16/17 用例名直引，纯函数无 web/db 依赖。 来源：`spec.md#INV-06, AC-15, AC-16, AC-17`；`plan.md#5.2 ②`。
-- [ ] T151 [INV-06] [Phase 4] [Size: S] 实现 StatsCalculator（通过 T150）：纯函数计算类。 依赖：T150。 文件：`data-service/src/main/java/<pkg>/stats/StatsCalculator.java`。 验证：T150 全绿。 完成判据：可被全部看板/分析接口复用（口径单点，AD-09）。 来源：同 T150。
-- [ ] T152 [INV-01] [INV-02] [INV-09] [AC-20] [AC-85] [Phase 4] [Size: M] 编写 StatsQueryPolicy 统计口径过滤测试（Testcontainers MySQL）：五组合矩阵（duplicate_flag×job_family×tagging_status）验证——重复不进任何统计（AC-20）、无岗位族不计有效职位（INV-02）、打标未完成计总量不计有效职位/AI 协同占比（AC-85/INV-09）。 依赖：无。 文件：`data-service/src/test/java/<pkg>/stats/StatsQueryPolicyTest.java`。 验证：表格驱动+集成测试全绿（plan §5.2 ③）。 完成判据：AC-20/AC-85 用例名直引，过滤条件唯一出口。 来源：`spec.md#INV-01/02/06/09, AC-20, AC-85`；`plan.md#5.2 ③`、`plan.md#2.4 StatsQueryPolicy`。
-- [ ] T153 [INV-01] [INV-02] [INV-09] [Phase 4] [Size: M] 实现 StatsQueryPolicy 与统计 SQL（通过 T152）：Mapper XML 附 INV-01/02/09 口径注释；联合索引（时间归属/重复标记/岗位族/打标状态）。 依赖：T152。 文件：`data-service/src/main/java/<pkg>/stats/StatsQueryPolicy.java`、`data-service/src/main/resources/mapper/StatsMapper.xml`、`data-service/src/main/resources/db/index-*.sql`。 验证：T152 全绿。 完成判据：全部统计 SQL 经该出口，跨服务禁 Join（AD-09）。 来源：同 T152。
+- [ ] T150 [INV-06] [AC-15] [AC-16] [AC-17] [Phase 4] [Size: M] 编写同比/环比计算表格驱动测试：同比 =(本期−同期)/同期×100%、环比 =(本期−上期)/上期×100%；同期/上期为 0 或无数据→显式"无法计算"（yoyComputable=false）禁止显示 0%（AC-17/UH-06）；季度对季度、年度对年度口径（AC-15/16）。 依赖：无。 文件：`data-service/src/test/java/<pkg>/stats/StatsCalculatorTest.java`。 验证：表格驱动全绿（plan §5.2 ② 四组用例）。 完成判据：AC-15/16/17 用例名直引，纯函数无 web/db 依赖。 来源：`spec.md#INV-06, AC-15, AC-16, AC-17`；`plan.md#5.2 ②`。 **状态（2026-11-29）：已完成**——表格驱动 11 例全绿（季度 4、年度 4、无法计算 2、零增长 1），AC-15/16/17 用例名直引；纯函数无 web/db 依赖。
+- [ ] T151 [INV-06] [Phase 4] [Size: S] 实现 StatsCalculator（通过 T150）：纯函数计算类。 依赖：T150。 文件：`data-service/src/main/java/<pkg>/stats/StatsCalculator.java`。 验证：T150 全绿。 完成判据：可被全部看板/分析接口复用（口径单点，AD-09）。 来源：同 T150。 **状态（2026-11-29）：已完成**——StatsCalculator 纯函数计算类已交付，`yoy`/`periodOverPeriod` 共用同一 rate 口径，已被 DashboardService 复用；StatsCalculatorTest 11 例全绿。
+- [ ] T152 [INV-01] [INV-02] [INV-09] [AC-20] [AC-85] [Phase 4] [Size: M] 编写 StatsQueryPolicy 统计口径过滤测试（Testcontainers MySQL）：五组合矩阵（duplicate_flag×job_family×tagging_status）验证——重复不进任何统计（AC-20）、无岗位族不计有效职位（INV-02）、打标未完成计总量不计有效职位/AI 协同占比（AC-85/INV-09）。 依赖：无。 文件：`data-service/src/test/java/<pkg>/stats/StatsQueryPolicyTest.java`。 验证：表格驱动+集成测试全绿（plan §5.2 ③）。 完成判据：AC-20/AC-85 用例名直引，过滤条件唯一出口。 来源：`spec.md#INV-01/02/06/09, AC-20, AC-85`；`plan.md#5.2 ③`、`plan.md#2.4 StatsQueryPolicy`。 **状态（2026-11-29）：已完成**——五组合矩阵单测 5 例 + 真实 MySQL 集成 2 例全绿；本机无 Docker，按 plan §5.2“CI 受限则本地集成 profile”用临时 MySQL 8（127.0.0.1:3307，独立库 data_stats_it）执行，验证后已关闭并清理。
+- [ ] T153 [INV-01] [INV-02] [INV-09] [Phase 4] [Size: M] 实现 StatsQueryPolicy 与统计 SQL（通过 T152）：Mapper XML 附 INV-01/02/09 口径注释；联合索引（时间归属/重复标记/岗位族/打标状态）。 依赖：T152。 文件：`data-service/src/main/java/<pkg>/stats/StatsQueryPolicy.java`、`data-service/src/main/resources/mapper/StatsMapper.xml`、`data-service/src/main/resources/db/index-*.sql`。 验证：T152 全绿。 完成判据：全部统计 SQL 经该出口，跨服务禁 Join（AD-09）。 来源：同 T152。 **状态（2026-11-29）：已完成**——StatsQueryPolicy 为口径唯一出口，StatsMapper.xml 引用 `where(scope)` 并附 INV-01/02/09 注释；联合索引脚本已交付；data-service 全量 327 例、common 25 例通过。
 - [ ] T154 [REQ-12] [AC-14] [AC-34] [Phase 4] [Size: S] 编写统一筛选契约测试：DashboardFilter{periodType:QUARTER|YEAR, periodValue, region:长三角|省|市, industry, jobFamily}（C-04：企业为查询条件非筛选维度）；筛选组合联动刷新（AC-14）、周期切换联动（AC-34）。 依赖：T153。 文件：`data-service/src/test/java/<pkg>/stats/DashboardFilterTest.java`。 验证：测试全绿。 完成判据：全部看板接口统一接收该筛选结构。 来源：`spec.md#REQ-12, AC-14, AC-34`；`plan.md#3.2 DashboardFilter`。
 - [ ] T155 [REQ-12] [AC-14] [Phase 4] [Size: S] 实现统一筛选体系（通过 T154）：筛选参数绑定与校验。 依赖：T154。 文件：`data-service/src/main/java/<pkg>/stats/DashboardFilter.java`。 验证：T154 全绿。 完成判据：页面标注数据口径（去重职位数）字段随接口返回。 来源：同 T154。
 
@@ -347,8 +417,8 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 - [ ] T157 [REQ-13] [Phase 4] [Size: S] 实现岗位需求总量卡 API（通过 T156）。 依赖：T156。 文件：`data-service/src/main/java/<pkg>/controller/DashboardController.java`。 验证：T156 全绿。 完成判据：时间归属=招聘需求发布时间。 来源：同 T156。
 - [ ] T158 [REQ-14] [AC-18] [Phase 4] [Size: S] [P] 编写技能标签热度卡 API 测试：去重技能标签数、较上期新增数（**首次出现判定**：季度比上季度/年度比上一年度）、紧缺项数（课程维护标签未出现在筛选范围岗位数据中）；柱状图**按月展示去重技能标签数量**（AC-18，v2.13）。 依赖：T155。 文件：`data-service/src/test/java/<pkg>/controller/SkillHeatCardControllerTest.java`。 验证：测试全绿。 完成判据：AC-18 用例名直引。 来源：`spec.md#REQ-14, AC-18`（v2.13）。
 - [ ] T159 [REQ-14] [AC-18] [Phase 4] [Size: S] 实现技能标签热度卡 API（通过 T158）。 依赖：T158。 文件：`data-service/src/main/java/<pkg>/controller/SkillHeatCardController.java`。 验证：T158 全绿。 完成判据：柱图数据=按月去重标签数量（非提及次数）。 来源：同 T158。
-- [ ] T160 [REQ-15] [AC-19] [UH-17] [Phase 4] [Size: M] 编写紧缺双向指标测试（表格驱动）：课程技能集（OpenFeign 课程侧快照）与筛选范围岗位技能集差集计算"课程有岗位无"/"岗位要课程无"（AC-19，plan §5.2 ④）；OpenFeign 降级→显式报错不给数（UH-17）。 依赖：T155。 文件：`data-service/src/test/java/<pkg>/stats/ShortageServiceTest.java`。 验证：表格驱动全绿（含降级断言）。 完成判据：AC-19 用例名直引，禁止静默空集合。 来源：`spec.md#REQ-15, AC-19`；`plan.md#5.2 ④`、`plan.md#1.2 UH-17`。
-- [ ] T161 [REQ-15] [AC-19] [Phase 4] [Size: M] 实现紧缺双向指标与 curriculum-service `/internal/course/skill-snapshot` 契约双端（通过 T160）。 依赖：T160。 文件：`data-service/src/main/java/<pkg>/stats/ShortageService.java`、`curriculum-service/src/main/java/<pkg>/controller/InternalCourseController.java`、`data-service/src/main/java/<pkg>/client/CourseClient.java`。 验证：T160 全绿。 完成判据：课程侧快照经 OpenFeign 查询+Redis 短 TTL 缓存，跨库无 Join。 来源：同 T160；`plan.md#3.2 curriculum-service 内部接口`。
+- [ ] T160 [REQ-15] [AC-19] [UH-17] [Phase 4] [Size: M] 编写紧缺双向指标测试（表格驱动）：课程技能集（OpenFeign 课程侧快照）与筛选范围岗位技能集差集计算"课程有岗位无"/"岗位要课程无"（AC-19，plan §5.2 ④）；OpenFeign 降级→显式报错不给数（UH-17）。 依赖：T155。 文件：`data-service/src/test/java/<pkg>/stats/ShortageServiceTest.java`。 验证：表格驱动全绿（含降级断言）。 完成判据：AC-19 用例名直引，禁止静默空集合。 来源：`spec.md#REQ-15, AC-19`；`plan.md#5.2 ④`、`plan.md#1.2 UH-17`。 **状态（2026-11-29）：已完成**——ShortageServiceTest 12 例全绿（表格驱动 6 组双向差集含 plan §5.2④、筛选口径、AC-18 端口语义、UH-17 Feign/空契约显式失败、Redis 缓存命中与短 TTL），AC-19 用例名直引，禁止静默空集合参与统计。
+- [ ] T161 [REQ-15] [AC-19] [Phase 4] [Size: M] 实现紧缺双向指标与 curriculum-service `/internal/course/skill-snapshot` 契约双端（通过 T160）。 依赖：T160。 文件：`data-service/src/main/java/<pkg>/stats/ShortageService.java`、`curriculum-service/src/main/java/<pkg>/controller/InternalCourseController.java`、`data-service/src/main/java/<pkg>/client/CourseClient.java`。 验证：T160 全绿。 完成判据：课程侧快照经 OpenFeign 查询+Redis 短 TTL 缓存，跨库无 Join。 来源：同 T160；`plan.md#3.2 curriculum-service 内部接口`。 **状态（2026-11-29）：已完成**——新增 data-service ShortageService（实现 ShortagePort，补齐缺失 Bean）/CourseClient/ShortageController 与 curriculum-service `/internal/course/skill-snapshot` 契约双端；课程快照 Redis 短 TTL（5 分钟）缓存，标识=标准技能标签 id，跨库无 Join；契约测试 3 例、common+curriculum+data 全量 403 例全绿。
 - [ ] T162 [REQ-29] [AC-35] [UH-13] [Phase 4] [Size: M] 编写岗位需求趋势 API 测试：按岗位族（固定 3 类：软件研发/数据与 AI/测试运维）多折线展示 **月度有效职位数（存量口径）**；月视图近 12 月按月、年视图近 3 年按年（预测年份由 AI 推断并标注，C-07）；AI 推断失败显式标注该年份不可用（AC-35/UH-13）；**悬浮数据=对比上月新增岗位数+环比%**；**底部分类统计=各族当期总量+同比增速**。 依赖：T155。 文件：`data-service/src/test/java/<pkg>/controller/JobTrendControllerTest.java`。 验证：测试全绿。 完成判据：AC-35 用例名直引，失败年份标注与悬浮口径断言齐备。 来源：`spec.md#REQ-29, AC-35`（v2.16）；`plan.md#1.2 UH-13`。
 - [ ] T163 [REQ-29] [AC-35] [Phase 4] [Size: M] 实现趋势 API 与 ai-service `/internal/ai/predict-years` 契约双端（通过 T162）：data-service 组装 + ai-service 年份推断（失败显式标注）。 依赖：T162。 文件：`data-service/src/main/java/<pkg>/stats/JobTrendService.java`、`ai-service/src/main/java/<pkg>/controller/InternalAiController.java`。 验证：T162 全绿。 完成判据：有效职位口径=去重∧已打岗位族∧打标完成（INV-02/09）。 来源：同 T162。
 - [ ] T164 [REQ-30] [REQ-31] [AC-72] [Phase 4] [Size: M] 编写 AI 协同岗位结构卡与数据覆盖企业卡 API 测试：**AI 协同岗位结构卡**（**占比=协同岗位数÷当期软件相关岗位数**[三个岗位族全部有效职位]；环形图中心=总占比；图例固定 2 子类[**AI 应用开发**（含 AI 算法研发岗）/ **AI 辅助测试·运维**]占全部软件岗位比例（子类取值=ai_collab_type，AI 打标输出），两子类之和=总占比；**同比提升=PP**（本期占比−上年同期占比，百分点差值）；**无进度条与协同岗位绝对数**；按导入期 AI 打标统计，INV-04 不可修正；判定=使用 AI 工具/AI 辅助能力，不限算法研发岗）；**数据覆盖企业卡**（去重企业主体数/本季度新增[首次入库]/覆盖城市数[范围内企业分布城市去重]/目标企业覆盖率=清单中已有数据企业数÷Excel【软数智云】目标清单总数，基准缺失时显式"基准缺失"）；**目标企业清单维护**（GET 清单摘要 / POST Excel·CSV 导入，覆盖率分母随导入更新；**全量替换**，历史版本不留存）。 依赖：T155。 文件：`data-service/src/test/java/<pkg>/controller/AiCollabCardControllerTest.java`、`data-service/src/test/java/<pkg>/controller/EnterpriseCoverageControllerTest.java`、`data-service/src/test/java/<pkg>/controller/TargetCompanyControllerTest.java`。 验证：测试全绿（软件相关岗位分母、子类之和、PP 边界、覆盖率与全量替换断言）。 完成判据：AC-72 用例名直引，两项统计与实际数据一致，清单导入后分母与旧清单完全不重叠。 来源：`spec.md#REQ-30/31, AC-72`（v2.19/v2.22）；`plan.md#1.2 GAP-03`。
@@ -379,27 +449,41 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 - [ ] T186 [REQ-32] [REQ-33] [REQ-35] [REQ-36] [Phase 4] [Size: S] 实现底部模块组件（通过 T185）。 依赖：T185。 文件：`frontend/src/components/dashboard/BottomCards.vue`。 验证：T185 全绿。 完成判据：跳转携带筛选参数。 来源：同 T185。
 - [ ] T187 [AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-33, AC-34, AC-35, AC-37, AC-38, AC-40, AC-72, AC-96, AC-97] [Phase 4] [Size: M] 执行 M4 端到端冒烟与 AC 回归记录（Playwright）：筛选联动/周期切换/同比环比与无法计算/紧缺双向/趋势预测年份标注/**技能热度排行查看全部**/**岗位需求明细按需求量排序与同比（无紧缺指数/状态列）**/区域对比 TOP6 与【本地】标签/下钻跳转/品牌指标与看板一致性。 依赖：T157、T159、T161、T163、T165、T167、T169、T171、T173、T175、T178、T180、T182、T184、T186。 文件：`e2e/m4-dashboard.spec.ts`、`docs/verify/M4-AC-regression.md`。 验证：Playwright 全绿并产出 AC 回归记录。 完成判据：M4 范围 16 条 AC 逐条有结论，性能验收（T176）记录随附。 来源：`plan.md#6.1 M4`；`spec.md` 对应 AC。
 
+> **T187 备注（2026-11-30）**：环境已就绪（Nacos/Redis/RocketMQ + MySQL 四库 30 表、`admin/123456`、user-service 8081、data-service 8083 已启动）；剩余：启动 ai/curriculum/gateway/前端、导入 A~G 样本数据、装配 DashboardView、编写并执行 `e2e/m4-dashboard.spec.ts` 与 AC 回归记录。当前按用户裁决先进入 M5，T187 返回后继续。
+
 ---
 
 ## 5. Phase 5 —— M5 课程服务（curriculum-service）
 
-- [ ] T188 [REQ-16] [AC-21] [Phase 5] [Size: M] 编写课程体系维护测试（Service 表格驱动 + API 契约）：新建课程体系（专业名称必填、学年、版本号必填、备注）生成空目录并产生版本变更记录；按学年+版本筛选切换查看（AC-21）；维护体系信息留痕。 依赖：T004。 文件：`curriculum-service/src/test/java/<pkg>/service/CourseSystemServiceTest.java`、`curriculum-service/src/test/java/<pkg>/controller/CourseSystemControllerTest.java`。 验证：测试全绿。 完成判据：AC-21 用例名直引，必填校验与变更记录断言齐备。 来源：`spec.md#REQ-16, AC-21`。
-- [ ] T189 [REQ-16] [AC-21] [Phase 5] [Size: S] 实现课程体系维护（通过 T188）：`/api/v1/course-systems` 系列。 依赖：T188。 文件：`curriculum-service/src/main/java/<pkg>/service/CourseSystemService.java`、`curriculum-service/src/main/java/<pkg>/controller/CourseSystemController.java`。 验证：T188 全绿。 完成判据：接口与 plan §3.2 curriculum-service 表一致。 来源：同 T188。
-- [ ] T190 [REQ-17] [AC-22] [Phase 5] [Size: M] 编写课程维护测试：新建/维护课程（课程名称必填、课程编码必填、课程目录、开课学期、学分、学时、课程负责人、课程定位与能力目标、课程大纲按教学单元组织）；直接维护生效无审批（AC-22）；生成课程变更记录；按目录分组展示（专业核心课/专业方向课/实践课程）；按名称/编码搜索。 依赖：T189。 文件：`curriculum-service/src/test/java/<pkg>/service/CourseServiceTest.java`、`curriculum-service/src/test/java/<pkg>/controller/CourseControllerTest.java`。 验证：测试全绿。 完成判据：AC-22 用例名直引，变更记录断言齐备。 来源：`spec.md#REQ-17, AC-22`。
-- [ ] T191 [REQ-17] [AC-22] [Phase 5] [Size: S] 实现课程维护（通过 T190）：`/api/v1/course-systems/{id}/courses`、`/api/v1/courses/{cid}`。 依赖：T190。 文件：`curriculum-service/src/main/java/<pkg>/service/CourseService.java`。 验证：T190 全绿。 完成判据：直接生效（本期无审核发布流程）。 来源：同 T190。
-- [ ] T192 [REQ-18] [AC-23] [Phase 5] [Size: M] 编写知识技能点维护测试：新建技能点（技能点编码必填、所属模块、名称必填、能力目标按布鲁姆认知层级校准、关联多个技能标签）；保存后自动参与知识图谱对齐（C-12），可被专业调整建议分析引用（AC-23）。 依赖：T191。 文件：`curriculum-service/src/test/java/<pkg>/service/SkillPointServiceTest.java`、`curriculum-service/src/test/java/<pkg>/controller/SkillPointControllerTest.java`。 验证：测试全绿。 完成判据：AC-23 用例名直引，关联标签与知识图谱写入断言齐备。 来源：`spec.md#REQ-18, AC-23`。
-- [ ] T193 [REQ-18] [AC-23] [Phase 5] [Size: S] 实现知识技能点维护（通过 T192）：`/api/v1/courses/{cid}/skill-points`、`/api/v1/skill-points/{sid}`。 依赖：T192。 文件：`curriculum-service/src/main/java/<pkg>/service/SkillPointService.java`。 验证：T192 全绿。 完成判据：技能点关联即刻入知识图谱。 来源：同 T192。
-- [ ] T194 [REQ-52] [AC-52] [Phase 5] [Size: M] 编写课程体系概览测试：体系信息（专业/学年/版本/覆盖方向/最近更新）、指标卡（课程总数及分类、知识技能点数及本版新增、待更新技能点数及高优先级数）、知识图谱覆盖率=被课程技能点关联的产业技能标签数 ÷ 产业技能标签总数（单向，OPEN-07 口径）与实际一致（AC-52）。 依赖：T193。 文件：`curriculum-service/src/test/java/<pkg>/service/CourseOverviewServiceTest.java`。 验证：表格驱动全绿（覆盖率分子/分母边界）。 完成判据：AC-52 用例名直引，覆盖率口径注释引用 OPEN-07。 来源：`spec.md#REQ-52, AC-52`。
-- [ ] T195 [REQ-52] [AC-52] [Phase 5] [Size: S] 实现课程体系概览（通过 T194）：`/api/v1/course-systems/{id}/overview`。 依赖：T194。 文件：`curriculum-service/src/main/java/<pkg>/service/CourseOverviewService.java`。 验证：T194 全绿。 完成判据：分母（产业技能标签总数）经 data-service 同步副本计算，跨库无 Join。 来源：同 T194。
-- [ ] T196 [REQ-53] [AC-53] [ASM-03] [Phase 5] [Size: M] 编写标签同步与 tag-changed 消费测试："同步产业技能标签"（REQ-53）将岗位侧技能要求标签同步至课程侧；消费 tag-changed 事件更新课程侧关联引用（ASM-03，合并后映射指向保留标签）；消费幂等（UH-18）。 依赖：T135。 文件：`curriculum-service/src/test/java/<pkg>/service/IndustryTagSyncServiceTest.java`、`curriculum-service/src/test/java/<pkg>/mq/TagChangedConsumerTest.java`。 验证：测试全绿（同步/事件/幂等断言）。 完成判据：AC-53 用例名直引，双端事件契约（T135）一致。 来源：`spec.md#REQ-53, AC-53, ASM-03`；`plan.md#4.4 ④`。
-- [ ] T197 [REQ-53] [AC-53] [Phase 5] [Size: S] 实现标签同步与事件消费（通过 T196）：`/api/v1/course-updates` 域同步服务 + TagChangedConsumer。 依赖：T196。 文件：`curriculum-service/src/main/java/<pkg>/service/IndustryTagSyncService.java`、`curriculum-service/src/main/java/<pkg>/mq/TagChangedConsumer.java`。 验证：T196 全绿。 完成判据：同步生效且课程大纲预览/导出不实现（spec §4.2）。 来源：同 T196。
-- [ ] T198 [REQ-54] [AC-54] [ASM-16] [Phase 5] [Size: M] 编写技能变化对课程更新提示测试：基于技能热度自动生成更新提醒列表（技能增长率、课程覆盖情况、具体更新建议）；标记待更新技能点含高优先级标记（ASM-16）；不含"生成更新建议/发起更新"动作（AC-54/spec §4.2）。 依赖：T193。 文件：`curriculum-service/src/test/java/<pkg>/service/UpdatePromptServiceTest.java`。 验证：测试全绿。 完成判据：AC-54 用例名直引，高优先级标记断言齐备。 来源：`spec.md#REQ-54, AC-54`。
-- [ ] T199 [REQ-54] [AC-54] [Phase 5] [Size: S] 实现更新提示（通过 T198）：`GET /api/v1/course-updates/prompts`。 依赖：T198。 文件：`curriculum-service/src/main/java/<pkg>/service/UpdatePromptService.java`。 验证：T198 全绿。 完成判据：仅展示提示，无生成更新任务入口。 来源：同 T198。
-- [ ] T200 [REQ-27] [AC-32] [GAP-07] [Phase 5] [Size: S] 编写课程附件下载测试：教师下载课程资源=课程大纲/教学单元文档等课程附件（本地磁盘文件存储）；项目资源及其下载不实现（GAP-07 已确认边界，2026-11-26）。 依赖：T017。 文件：`curriculum-service/src/test/java/<pkg>/controller/CourseAttachmentControllerTest.java`。 验证：测试全绿（附件可下载、项目资源路径不存在断言）。 完成判据：AC-32 课程资源下载部分断言齐备。 来源：`spec.md#REQ-27, AC-32`；`plan.md#1.2 GAP-07`。
-- [ ] T201 [REQ-27] [AC-32] [Phase 5] [Size: S] 实现课程附件下载（通过 T200）：附件上传/下载（本地磁盘文件存储）。 依赖：T200。 文件：`curriculum-service/src/main/java/<pkg>/controller/CourseAttachmentController.java`。 验证：T200 全绿。 完成判据：与 plan §3.2 一致。 来源：同 T200。
-- [ ] T202 [REQ-16] [REQ-17] [REQ-18] [REQ-52] [REQ-54] [AC-21] [AC-22] [AC-23] [AC-52] [AC-54] [Phase 5] [Size: M] 编写前端课程维护页测试（/courses）：课程体系切换（学年+版本）、课程目录分组维护、课程表单（必填校验/大纲教学单元）、技能点与技能标签关联、体系概览指标卡与知识图谱覆盖率、更新提示列表（待更新/高优先级标记）。 依赖：T189、T191、T193、T195、T199。 文件：`frontend/src/views/CoursesView.test.ts`。 验证：Vitest 全绿。 完成判据：AC-21/22/23/52/54 交互断言齐备。 来源：`spec.md#REQ-16~18/52/54`；`plan.md#3.1 /courses`。
-- [ ] T203 [REQ-16] [AC-21] [Phase 5] [Size: M] 实现前端课程维护页（通过 T202）。 依赖：T202。 文件：`frontend/src/views/CoursesView.vue`、`frontend/src/api/courses.ts`、`frontend/src/stores/course.ts`。 验证：T202 全绿。 完成判据：教师/数据分析员可见（AC-74 角色隔离联动）。 来源：同 T202。
-- [ ] T204 [AC-21, AC-22, AC-23, AC-52, AC-53, AC-54] [Phase 5] [Size: M] 执行 M5 端到端冒烟与 AC 回归记录（Playwright）：新建课程体系→维护课程→技能点关联→概览覆盖率核对→同步产业技能标签→更新提示展示。 依赖：T189、T191、T193、T195、T197、T199、T201、T203。 文件：`e2e/m5-courses.spec.ts`、`docs/verify/M5-AC-regression.md`。 验证：Playwright 全绿并产出 AC 回归记录。 完成判据：M5 范围 6 条 AC 逐条有结论。 来源：`plan.md#6.1 M5`；`spec.md` 对应 AC。
+- [x] T188 [REQ-16] [AC-21] [Phase 5] [Size: M] 编写课程体系维护测试（Service 表格驱动 + API 契约）：新建课程体系（专业名称必填、学年、版本号必填、备注）生成空目录并产生版本变更记录；按学年+版本筛选切换查看（AC-21）；维护体系信息留痕。 依赖：T004。 文件：`curriculum-service/src/test/java/<pkg>/service/CourseSystemServiceTest.java`、`curriculum-service/src/test/java/<pkg>/controller/CourseSystemControllerTest.java`。 验证：测试全绿。 完成判据：AC-21 用例名直引，必填校验与变更记录断言齐备。 来源：`spec.md#REQ-16, AC-21`。
+- [x] T189 [REQ-16] [AC-21] [Phase 5] [Size: S] 实现课程体系维护（通过 T188）：`/api/v1/course-systems` 系列。 依赖：T188。 文件：`curriculum-service/src/main/java/<pkg>/service/CourseSystemService.java`、`curriculum-service/src/main/java/<pkg>/controller/CourseSystemController.java`。 验证：T188 全绿。 完成判据：接口与 plan §3.2 curriculum-service 表一致。 来源：同 T188。
+- [x] T190 [REQ-17] [AC-22] [Phase 5] [Size: M] 编写课程维护测试：新建/维护课程（课程名称必填、课程编码必填、课程目录、开课学期、学分、学时、课程负责人、课程定位与能力目标、课程大纲按教学单元组织）；直接维护生效无审批（AC-22）；生成课程变更记录；按目录分组展示（专业核心课/专业方向课/实践课程）；按名称/编码搜索。 依赖：T189。 文件：`curriculum-service/src/test/java/<pkg>/service/CourseServiceTest.java`、`curriculum-service/src/test/java/<pkg>/controller/CourseControllerTest.java`。 验证：测试全绿。 完成判据：AC-22 用例名直引，变更记录断言齐备。 来源：`spec.md#REQ-17, AC-22`。
+- [x] T191 [REQ-17] [AC-22] [Phase 5] [Size: S] 实现课程维护（通过 T190）：`/api/v1/course-systems/{id}/courses`、`/api/v1/courses/{cid}`。 依赖：T190。 文件：`curriculum-service/src/main/java/<pkg>/service/CourseService.java`。 验证：T190 全绿。 完成判据：直接生效（本期无审核发布流程）。 来源：同 T190。
+- [x] T192 [REQ-18] [AC-23] [Phase 5] [Size: M] 编写知识技能点维护测试：新建技能点（技能点编码必填、所属模块、名称必填、能力目标按布鲁姆认知层级校准、关联多个技能标签）；保存后自动参与知识图谱对齐（C-12），可被专业调整建议分析引用（AC-23）。 依赖：T191。 文件：`curriculum-service/src/test/java/<pkg>/service/SkillPointServiceTest.java`、`curriculum-service/src/test/java/<pkg>/controller/SkillPointControllerTest.java`。 验证：测试全绿。 完成判据：AC-23 用例名直引，关联标签与知识图谱写入断言齐备。 来源：`spec.md#REQ-18, AC-23`。
+- [x] T193 [REQ-18] [AC-23] [Phase 5] [Size: S] 实现知识技能点维护（通过 T192）：`/api/v1/courses/{cid}/skill-points`、`/api/v1/skill-points/{sid}`。 依赖：T192。 文件：`curriculum-service/src/main/java/<pkg>/service/SkillPointService.java`。 验证：T192 全绿。 完成判据：技能点关联即刻入知识图谱。 来源：同 T192。
+- [x] T194 [REQ-52] [AC-52] [Phase 5] [Size: M] 编写课程体系概览测试：体系信息（专业/学年/版本/覆盖方向/最近更新）、指标卡（课程总数及分类、知识技能点数及本版新增、待更新技能点数及高优先级数）、知识图谱覆盖率=被课程技能点关联的产业技能标签数 ÷ 产业技能标签总数（单向，OPEN-07 口径）与实际一致（AC-52）。 依赖：T193。 文件：`curriculum-service/src/test/java/<pkg>/service/CourseOverviewServiceTest.java`。 验证：表格驱动全绿（覆盖率分子/分母边界）。 完成判据：AC-52 用例名直引，覆盖率口径注释引用 OPEN-07。 来源：`spec.md#REQ-52, AC-52`。
+- [x] T195 [REQ-52] [AC-52] [Phase 5] [Size: S] 实现课程体系概览（通过 T194）：`/api/v1/course-systems/{id}/overview`。 依赖：T194。 文件：`curriculum-service/src/main/java/<pkg>/service/CourseOverviewService.java`。 验证：T194 全绿。 完成判据：分母（产业技能标签总数）经 data-service 同步副本计算，跨库无 Join。 来源：同 T194。
+- [x] T196 [REQ-53] [AC-53] [ASM-03] [Phase 5] [Size: M] 编写标签同步与 tag-changed 消费测试："同步产业技能标签"（REQ-53）将岗位侧技能要求标签同步至课程侧；消费 tag-changed 事件更新课程侧关联引用（ASM-03，合并后映射指向保留标签）；消费幂等（UH-18）。 依赖：T135。 文件：`curriculum-service/src/test/java/<pkg>/service/IndustryTagSyncServiceTest.java`、`curriculum-service/src/test/java/<pkg>/mq/TagChangedConsumerTest.java`。 验证：测试全绿（同步/事件/幂等断言）。 完成判据：AC-53 用例名直引，双端事件契约（T135）一致。 来源：`spec.md#REQ-53, AC-53, ASM-03`；`plan.md#4.4 ④`。
+- [x] T197 [REQ-53] [AC-53] [Phase 5] [Size: S] 实现标签同步与事件消费（通过 T196）：`/api/v1/course-updates` 域同步服务 + TagChangedConsumer。 依赖：T196。 文件：`curriculum-service/src/main/java/<pkg>/service/IndustryTagSyncService.java`、`curriculum-service/src/main/java/<pkg>/mq/TagChangedConsumer.java`。 验证：T196 全绿。 完成判据：同步生效（课程大纲预览/导出见 T315~T316）。 来源：同 T196。
+- [x] T198 [REQ-54] [AC-54] [ASM-16] [Phase 5] [Size: M] 编写技能变化对课程更新提示测试：基于技能热度自动生成更新提醒列表（技能增长率、课程覆盖情况、具体更新建议）；标记待更新技能点含高优先级标记（ASM-16）；不含"生成更新建议/发起更新"动作（AC-54/spec §4.2；2026-12-01 拉回，生成建议见 T317~T318）。 依赖：T193。 文件：`curriculum-service/src/test/java/<pkg>/service/UpdatePromptServiceTest.java`。 验证：测试全绿。 完成判据：AC-54 用例名直引，高优先级标记断言齐备。 来源：`spec.md#REQ-54, AC-54`。
+- [x] T199 [REQ-54] [AC-54] [Phase 5] [Size: S] 实现更新提示（通过 T198）：`GET /api/v1/course-updates/prompts`。 依赖：T198。 文件：`curriculum-service/src/main/java/<pkg>/service/UpdatePromptService.java`。 验证：T198 全绿。 完成判据：仅展示提示，无生成更新任务入口。 来源：同 T198。
+- [x] T200 [REQ-27] [AC-32] [GAP-07] [Phase 5] [Size: S] 编写课程附件下载测试：教师下载课程资源=课程大纲/教学单元文档等课程附件（本地磁盘文件存储）；项目资源及其下载不实现（GAP-07 已确认边界，2026-11-26）。 依赖：T017。 文件：`curriculum-service/src/test/java/<pkg>/controller/CourseAttachmentControllerTest.java`。 验证：测试全绿（附件可下载、项目资源路径不存在断言）。 完成判据：AC-32 课程资源下载部分断言齐备。 来源：`spec.md#REQ-27, AC-32`；`plan.md#1.2 GAP-07`。
+- [x] T201 [REQ-27] [AC-32] [Phase 5] [Size: S] 实现课程附件下载（通过 T200）：附件上传/下载（本地磁盘文件存储）。 依赖：T200。 文件：`curriculum-service/src/main/java/<pkg>/controller/CourseAttachmentController.java`。 验证：T200 全绿。 完成判据：与 plan §3.2 一致。 来源：同 T200。
+- [x] T202 [REQ-16] [REQ-17] [REQ-18] [REQ-52] [REQ-54] [AC-21] [AC-22] [AC-23] [AC-52] [AC-54] [Phase 5] [Size: M] 编写前端课程维护页测试（/courses）：课程体系切换（学年+版本）、课程目录分组维护、课程表单（必填校验/大纲教学单元）、技能点与技能标签关联、体系概览指标卡与知识图谱覆盖率、更新提示列表（待更新/高优先级标记）。 依赖：T189、T191、T193、T195、T199。 文件：`frontend/src/views/CoursesView.test.ts`。 验证：Vitest 全绿。 完成判据：AC-21/22/23/52/54 交互断言齐备。 来源：`spec.md#REQ-16~18/52/54`；`plan.md#3.1 /courses`。
+- [x] T203 [REQ-16] [AC-21] [Phase 5] [Size: M] 实现前端课程维护页（通过 T202）。 依赖：T202。 文件：`frontend/src/views/CoursesView.vue`、`frontend/src/api/courses.ts`、`frontend/src/stores/course.ts`。 验证：T202 全绿。 完成判据：教师/数据分析员可见（AC-74 角色隔离联动）。 来源：同 T202。
+- [x] T204 [AC-21, AC-22, AC-23, AC-52, AC-53, AC-54] [Phase 5] [Size: M] 执行 M5 端到端冒烟与 AC 回归记录（Playwright）：新建课程体系→维护课程→技能点关联→概览覆盖率核对→同步产业技能标签→更新提示展示。 依赖：T189、T191、T193、T195、T197、T199、T201、T203。 文件：`e2e/m5-courses.spec.ts`、`docs/verify/M5-AC-regression.md`。 验证：Playwright 全绿并产出 AC 回归记录。 完成判据：M5 范围 6 条 AC 逐条有结论。 来源：`plan.md#6.1 M5`；`spec.md` 对应 AC。
+
+> **M5 完成备注（2026-12-01 收尾验收 / 同日范围拉回）**：T188~T204 完成；T315~T321 于同日拉回课程大纲预览与导出（PDF/Excel，单课程/整体系）与更新提示生成专业调整建议（spec v2.25.0 / plan v3.42.0）。后端全量 1050 例（curriculum 87、data 642）、前端 262 例全绿；E2E 范围拉回后复跑 `1 passed (11.8s)`，证据见 `docs/verify/M5-AC-regression.md` §4.1。当前仅剩概览“覆盖方向/最近更新/本版新增”按方案 A 显式返回 null。
+
+### 5.1 M5 范围拉回（2026-12-01 用户裁决，spec v2.25.0 / plan v3.42.0）
+
+- [x] T315 [REQ-17] [AC-22] [Phase 5] [Size: M] 编写课程大纲预览与导出测试（curriculum-service）：单课程/整体系导出 PDF 与 Excel；非法 format 显式 400；课程/体系不存在 404；Excel 回读校验课程信息与教学单元内容；大纲预览复用 `CourseVO.syllabus`（契约断言）。 依赖：T191。 文件：`curriculum-service/src/test/java/<pkg>/service/SyllabusExportServiceTest.java`、`curriculum-service/src/test/java/<pkg>/controller/CourseSyllabusControllerTest.java`。 验证：测试全绿。 完成判据：AC-22 用例名直引，PDF/Excel 双格式与单课程/整体系四组合断言齐备。
+- [x] T316 [REQ-17] [AC-22] [Phase 5] [Size: M] 实现课程大纲预览与导出（通过 T315）：`SyllabusExportService` + `SyllabusExportRenderer`（OpenPDF 中文字体回退 / EasyExcel）+ `GET /courses/{cid}/syllabus/export`、`GET /course-systems/{id}/syllabus/export`。 依赖：T315。 文件：`curriculum-service/src/main/java/<pkg>/service/SyllabusExportService.java`、`curriculum-service/src/main/java/<pkg>/controller/CourseSyllabusController.java`。 验证：T315 全绿。 完成判据：导出内容含课程信息与教学单元，文件名与 Content-Type 正确。
+- [x] T317 [REQ-54] [AC-54] [Phase 5] [Size: M] 编写更新提示转建议测试：data-service 内部接口生成 `ADJ-yyyyMMdd-NNN`（type=COURSE_CONTENT、status=PENDING、source_type=COURSE_UPDATE、优先级按高优先级映射高/中、必填缺失 400）；curriculum-service 提示不存在 404、data-service 不可用 503、成功返回建议编号。 依赖：T199。 文件：`data-service/src/test/java/<pkg>/service/CourseUpdateSuggestionServiceTest.java`、`curriculum-service/src/test/java/<pkg>/service/CourseUpdateSuggestionServiceTest.java`。 验证：测试全绿。 完成判据：AC-54 用例名直引，INV-05（不写课程数据）断言齐备。
+- [x] T318 [REQ-54] [AC-54] [Phase 5] [Size: M] 实现更新提示转建议（通过 T317）：data-service `CourseUpdateSuggestionService` + `POST /internal/data/suggestions/from-course-update`；curriculum-service `CourseSuggestionClient` + `POST /api/v1/course-updates/prompts/{stdTagRef}/to-suggestion`。 依赖：T317。 文件：`data-service/src/main/java/<pkg>/service/CourseUpdateSuggestionService.java`、`curriculum-service/src/main/java/<pkg>/service/CourseUpdateSuggestionService.java`。 验证：T317 全绿。 完成判据：建议进入建议清单，课程/技能点数据零写入（INV-05）。
+- [x] T319 [REQ-17] [REQ-54] [AC-22] [AC-54] [Phase 5] [Size: M] 编写前端课程大纲预览/导出/生成建议测试：大纲只读预览区、单课程与整体系 PDF/Excel 导出触发、更新提示行"生成更新建议"按钮与 ADJ 编号回显、失败显式提示。 依赖：T316、T318。 文件：`frontend/src/views/CoursesView.test.ts`。 验证：Vitest 全绿。 完成判据：AC-22/AC-54 交互断言齐备。
+- [x] T320 [REQ-17] [REQ-54] [AC-22] [AC-54] [Phase 5] [Size: M] 实现前端课程大纲预览/导出/生成建议（通过 T319）：`CoursesView.vue`、`api/courses.ts`（导出 Blob 下载、转建议）、`stores/course.ts`。 依赖：T319。 文件：`frontend/src/views/CoursesView.vue`、`frontend/src/api/courses.ts`、`frontend/src/stores/course.ts`。 验证：T319 全绿。 完成判据：导出与建议入口在教师/数据分析员角色可见。
+- [x] T321 [AC-22] [AC-54] [Phase 5] [Size: S] 更新 M5 E2E 用例并定向执行：删除“无生成更新建议入口/大纲不导出”断言，改为大纲预览与导出入口、生成建议后 ADJ 编号回显；更新 `docs/verify/M5-AC-regression.md`。 依赖：T316、T318、T320。 文件：`e2e/m5-courses.spec.ts`、`docs/verify/M5-AC-regression.md`。 验证：Playwright 定向用例全绿。 完成判据：AC-22/AC-54 新增行为有 E2E 证据。
 
 ---
 
@@ -502,7 +586,7 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 - [ ] T261 [ARCH-AD-08] [Phase 7] [Size: S] 实现对账 Job（通过 T260）。 依赖：T260。 文件：`data-service/src/main/java/<pkg>/job/ReconcileJob.java`。 验证：T260 全绿。 完成判据：补偿机制记录可审计。 来源：同 T260。
 - [ ] T262 [ARCH-AD-02] [ARCH-AD-13] [INV-07] [Phase 7] [Size: M] 完成可观测性收尾验证：traceId 全链路日志（Logback JSON 携带 traceId/taskCode/userId）、Actuator `/health` 注册 Nacos、网关聚合下游健康、**Kibana 日志可按 traceId/taskCode 检索、Grafana 面板（服务健康/接口时延/MQ 堆积/DB 连接/调度失败）可用**、MQ 队列堆积/死信数/调度任务失败告警项核对（输出检查单与人工核对记录）。 依赖：T006、T014、T015、T277、T279。 文件：`docs/verify/observability-checklist.md`、各服务 `logback-spring.xml`。 验证：检查单逐项核对通过，AI 调用与 MQ 消息可按 traceId/taskCode 关联。 完成判据：INV-07 诊断信息可从日志追溯到具体任务。（基础设施守护类，无直接 AC） 来源：`plan.md#4.3 可观测性`、`plan.md#1.4 AD-13`。
 - [ ] T263 [ARCH-3.3] [Phase 7] [Size: S] [P] 执行契约同步检查：Knife4j 接口文档与前端 `frontend/src/types/` 差异校验（openapi-typescript 生成，v2.7 裁决 2026-11-26），发现差异即"前后端同改"修正并记录。 依赖：T214、T222、T232、T253。 文件：`scripts/check-contract.*`、`docs/verify/contract-sync.md`。 验证：差异清单为空或全部修正。 完成判据：前端 TS 类型与后端 VO 完全一致（plan §3.3）。 来源：`plan.md#3.3 类型契约/契约同步`。
-- [ ] T264 [Phase 7] [Size: M] 执行全量 AC 回归：spec §7 全部 91 条 AC 按附录 A 核对表逐条复验（自动化回归 + 人工核对项），产出最终回归记录。 依赖：T059、T108、T149、T187、T204、T241、T255、T257、T273、T287、T299。 文件：`docs/verify/full-AC-regression.md`。 验证：回归记录中每条 AC 有结论与证据链接。 完成判据：91/91 有结论；失败项有缺陷单与熔断记录，不带病发布。 来源：`plan.md#5.3 验收场景映射`、`plan.md#5.4 追踪闭环`。
+- [ ] T264 [Phase 7] [Size: M] 执行全量 AC 回归：spec §7 全部 92 条 AC 按附录 A 核对表逐条复验（自动化回归 + 人工核对项），产出最终回归记录。 依赖：T059、T108、T149、T187、T204、T241、T255、T257、T273、T287、T299。 文件：`docs/verify/full-AC-regression.md`。 验证：回归记录中每条 AC 有结论与证据链接。 完成判据：91/91 有结论；失败项有缺陷单与熔断记录，不带病发布。 来源：`plan.md#5.3 验收场景映射`、`plan.md#5.4 追踪闭环`。
 - [ ] T265 [NFR-06] [Phase 7] [Size: S] 执行发布前检查：Chrome/Edge 最新两个大版本兼容核对（NFR-06）、Nacos 配置核对（3GB/500MB/30min/锁/权重/**参数配置项已发布生效**）、API Key 密文与环境变量密钥核对、审计只读核对、4 库连通与容量核对、**每日全量备份配置（保留 7 天）与恢复演练记录核对、管理面/业务面端口暴露核对（对外仅 Nginx 80/443）**，输出发布检查单。 依赖：T264。 文件：`docs/verify/release-checklist.md`。 验证：检查单全部勾选（含恢复演练记录）。 完成判据：NFR-06~11 逐项有证据；GAP/待确认项处置结论记录在案；部署与网络约束（plan §4.2.1）核对通过。 来源：`spec.md#NFR-06~11`；`plan.md#4.2`、`plan.md#4.2.1`。
 
 ---
@@ -547,11 +631,11 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 
 > **REQ-72 已细化并落地任务（2026-11-26，spec v2.22 / plan v3.19 AD-18）**：人才需求预测=统计时序模型（移动平均/指数平滑/线性回归，可组合），输入历史月度岗位需求（有效职位），支持区域/行业/岗位族筛选，输出下一季度+下一年预测值、趋势方向与增长提示，回测 MAPE≤20%；数据不足显式；结果落 data_db `prediction_result`；任务见 T304~T309，验收 AC-98。预警口径=现有趋势增长提示+配额预警（新兴技能预警仍不实现）；项目案例/实践资源为系统外交付物（项目资源下载仍不实现）。
 
-**明确不展开（spec §4.2 裁剪，后续迭代）**：JSON 导入与导入模板下载、看板"一键生成简报（PPT）"、新兴技能预警、课程大纲预览导出、生成更新建议/发起更新、课程更新审批流与教师建议提交、标签审核、账号审批与外部同步、项目资源下载、报告导出 Word 格式、成果台账导出、数据源配置、单点登录/第三方登录、AI 提示词界面化维护。**（报告导出 PDF/Excel 已于 v3.0 拉回本期，见 T266~T273。）**
+**明确不展开（spec §4.2 裁剪，后续迭代）**：JSON 导入与导入模板下载、看板"一键生成简报（PPT）"、新兴技能预警、课程更新审批流与教师建议提交、标签审核、账号审批与外部同步、项目资源下载、报告导出 Word 格式、成果台账导出、数据源配置、单点登录/第三方登录、AI 提示词界面化维护。**（报告导出 PDF/Excel 已于 v3.0 拉回本期，见 T266~T273。）**
 
 ---
 
-## 附录 A：AC 全覆盖核对表（spec §7 共 91 条）
+## 附录 A：AC 全覆盖核对表（spec §7 共 92 条）
 
 | AC | 测试任务 | 实现/验证任务 | AC | 测试任务 | 实现/验证任务 |
 | --- | --- | --- | --- | --- | --- |
@@ -606,9 +690,12 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 | AC-95 | T292, T294 | T293, T295 |
 | AC-96 | T166, T185 | T167, T187 |
 | AC-97 | T168 | T169, T185, T187 |
-| AC-98 | T304, T306, T308 | T305, T307, T309, T241 |
+| AC-98 | T304, T306, T308 | T305, T307, T309, T241 |  |  |  |
+| AC-99 | T356 | T357, T358 |  |  |  |
+|  |  |  | AC-100 | T352 | T353, T354, T355 |
 
 > 编号空洞（AC-27/28/29/36/39/51/68）为 spec 历史裁决遗留，无对应条目，不列入。
+> AC-99 于 spec v2.40 新增，2026-12-04 补齐 T356~T358；AC-100 为 2026-12-04 新增。
 
 ---
 
@@ -617,13 +704,26 @@ tags: ["人才智库", "任务拆解", "TDD", "微服务", "追溯"]
 | 阶段 | 任务数 | 测试 : 实现 : 其他 | 覆盖 AC（含回归） |
 | --- | --- | --- | --- |
 | Phase 1（M1） | 77（T001~T059、T274~T287、T300~T303） | 37 : 36 : 4 | AC-01/02/03/30/31/33/65/66/73~76/92 |
-| Phase 2（M2） | 61（T060~T108、T288~T299） | 31 : 29 : 1 | AC-04~07/55/56/58/77~83/86~88/93~95 |
-| Phase 3（M3） | 41（T109~T149） | 21 : 19 : 1 | AC-08~13/57~59/67/84/85 |
+| Phase 2（M2） | 65（T060~T108、T288~T299、T352~T355） | 32 : 31 : 2 | AC-04~07/55/56/58/77~83/86~88/93~95/100 |
+| Phase 3（M3） | 44（T109~T149、T356~T358） | 22 : 20 : 2 | AC-08~13/57~59/67/84/85/99 |
 | Phase 4（M4） | 38（T150~T187） | 19 : 18 : 1 | AC-14~20/33~38/40/72/96/97 |
 | Phase 5（M5） | 17（T188~T204） | 8 : 8 : 1 | AC-21~23/52~54 |
 | Phase 6（M6） | 43（T205~T241、T304~T309） | 22 : 20 : 1 | AC-24~26/40~50/98 |
 | Phase 7（M7） | 32（T242~T273） | 16 : 15 : 1 | AC-32/60~64/69~71/89~91 + 全量回归 |
-| **合计** | **309** | **154 : 145 : 10** | **91/91** |
+| **合计** | **316** | **156 : 148 : 12** | **92/92** |
 
-> "其他"= 基础设施骨架（T001/T015/T022）、性能验收（T176）、E2E 冒烟与回归记录（T059/T108/T149/T187/T204/T241/T264）、检索/日志/监控/流水线基础设施（T276/T280/T281）等非纯测试/实现任务。
+> "其他"= 基础设施骨架（T001/T015/T022）、性能验收（T176）、E2E 冒烟与回归记录（T059/T108/T149/T187/T204/T241/T264/T355）、检索/日志/监控/流水线基础设施（T276/T280/T281）等非纯测试/实现任务。
 > 所有测试任务（单元/表格驱动/契约/集成/E2E）均携带 AC 标签；纯基础设施守护类测试（T002/T003/T009/T011 部分/T016/T174/T260/T262/T276/T278）显式标注"无直接 AC"并追溯 AD/INV/NFR。
+
+---
+
+## 附录 C：v3.22 多来源导入待办（2026-11-30 用户裁决，后续返回处理）
+
+> 已完成：A~G 表头别名解析、描述合并优先级、联系人/区域/地址/福利落库、发布日期多格式、`alter-job-record-contacts.sql`。
+> 以下为明确留待后续处理的未完成项，不阻塞当前开发。
+
+- [ ] T310 [REQ-04] [AC-04] [AC-77] [Phase 2] [Size: S] 来源表识别与映射模板：按表头签名识别 A~G 来源表，来源标识写入 `import_task.source_channel`（如 `CnOpenData-A`），映射页按来源表展示对应模板。 文件：`data-service/src/main/java/<pkg>/service/SourceTableDetector.java`、`ImportTaskService.java`、`MappingViewService.java`。 验证：A~G 样例表头识别正确；未知表头不误判。 完成判据：来源表标识可追溯，模板选择不依赖人工指定。
+- [ ] T311 [REQ-04] [AC-77] [Phase 2] [Size: S] 映射页别名展示：`FieldMappingService.premap` 复用 A~G 别名表，`岗位/待遇/发布时间/所在城市` 等显示为已映射，不再要求人工确认。 文件：`data-service/src/main/java/<pkg>/service/FieldMappingService.java`、`ai-service/src/main/java/<pkg>/ai/service/PreMappingService.java`。 验证：别名表头预匹配置信度 100%，未知表头仍待确认。
+- [ ] T312 [REQ-08] [INV-03] [Phase 3] [Size: S] 职位标签导入：明确 `tag_type` 规则后，将 B 表“职位标签”写入 `job_tag`（`tag_source=IMPORTED`）并建立标准标签映射。 文件：`ImportValidateService.java`、`TaggingResultMapper.java`。 验证：标签原文保留、类型正确、重复导入幂等。
+- [ ] T313 [REQ-04] [AC-95] [Phase 2] [Size: S] 数据库变更落地：在 `data_db` 执行 `backend/data-service/src/main/resources/db/alter-job-record-contacts.sql`，并补充迁移校验（字段存在、可空、插入/查询正常）。
+- [ ] T314 [REQ-04] [AC-04] [Phase 2] [Size: M] 多来源导入 E2E：用 A~G 各一份样例文件跑“上传→映射确认→校验入库”，核对联系人/区域/地址/福利/描述合并/日期格式。 验证：7 张表样例均入库成功，字段值与样例一致。

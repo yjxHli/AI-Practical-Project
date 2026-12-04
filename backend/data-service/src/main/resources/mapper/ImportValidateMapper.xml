@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  校验入库写入 SQL。
+  口径（INV-01）：重复命中记录仍入正式表，duplicate_flag=1 且 duplicate_of_id 指向先到有效记录，不进统计。
+  口径（INV-08）：校验不通过记录不入正式表，仅保留 import_temp_record 并 discard_flag=1。
+  口径（H-19）：行业文件优先；缺省取 company.industry 回填 industry_category；缺失且未确认不得入库。
+  备注：province 按工作地点原文写入，省份标准化（REQ-12）随区域字典任务统一补全。
+-->
+<mapper namespace="com.xjy.data.mapper.ImportValidateMapper">
+
+    <select id="findCompany" resultType="com.xjy.data.model.CompanyRef">
+        SELECT id, company_name AS companyName, industry
+        FROM company
+        WHERE company_name = #{companyName}
+    </select>
+
+    <insert id="insertCompany" useGeneratedKeys="true" keyProperty="id"
+            parameterType="com.xjy.data.model.CompanyRef">
+        INSERT INTO company (company_name, industry, company_intro, company_scale, company_address)
+        VALUES (#{companyName}, #{industry}, #{companyIntro}, #{companyScale}, #{companyAddress})
+        ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), industry = COALESCE(industry, VALUES(industry))
+    </insert>
+
+    <!-- 已有企业补全公司资料：仅填充空列，不覆盖已有非空值（v1.20）。 -->
+    <update id="updateCompanyProfile" parameterType="com.xjy.data.model.CompanyRef">
+        UPDATE company
+        SET company_intro = COALESCE(company_intro, #{companyIntro}),
+            company_scale = COALESCE(company_scale, #{companyScale}),
+            company_address = COALESCE(company_address, #{companyAddress})
+        WHERE id = #{id}
+    </update>
+
+    <insert id="insertJobRecord" useGeneratedKeys="true" keyProperty="id"
+            parameterType="com.xjy.data.model.JobRecordEntity">
+        INSERT INTO job_record (task_id, company_id, company_name, job_name, work_city, province,
+                                district, work_address, industry_category, publish_date,
+                                salary_raw, job_text, skill_requirement,
+                                education_requirement, work_experience,
+                                age_requirement, language_requirement, job_type, major_requirement,
+                                gender_requirement, recruitment_req, benefits, contact_name,
+                                contact_phone, job_status, job_tags, department, subordinate_count,
+                                related_company_name, hr_agency_info, hr_agency_cert,
+                                agency_relation_cert, duplicate_flag, duplicate_of_id,
+                                source_channel, collected_at, source_url)
+        VALUES (#{taskId}, #{companyId}, #{companyName}, #{jobName}, #{workCity}, #{province},
+                #{district}, #{workAddress}, #{industryCategory}, #{publishDate},
+                #{salaryRaw}, #{jobText}, #{skillRequirement},
+                #{educationRequirement}, #{workExperience},
+                #{ageRequirement}, #{languageRequirement}, #{jobType}, #{majorRequirement},
+                #{genderRequirement}, #{recruitmentReq}, #{benefits}, #{contactName},
+                #{contactPhone}, #{jobStatus}, #{jobTags}, #{department}, #{subordinateCount},
+                #{relatedCompanyName}, #{hrAgencyInfo}, #{hrAgencyCert},
+                #{agencyRelationCert}, #{duplicateFlag}, #{duplicateOfId},
+                #{sourceChannel}, #{collectedAt}, #{sourceUrl})
+    </insert>
+</mapper>

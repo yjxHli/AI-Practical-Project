@@ -1,0 +1,41 @@
+# 依赖
+node_modules/
+
+# 构建产物
+target/
+dist/
+build/
+*.class
+*.jar
+
+# 测试产物
+test-results/
+playwright-report/
+coverage/
+
+# 运行时日志与数据
+logs/
+*.log
+backup/
+backend/*/data/storage/
+test-data/
+
+# 本地环境与敏感文件
+.env
+.env.local
+.env.*.local
+*.key
+deploy/nginx/certs/
+
+# 过程产物
+cp.txt
+.screenshots/
+.workbuddy/
+.tmp-*.mjs
+
+# IDE / 系统
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
