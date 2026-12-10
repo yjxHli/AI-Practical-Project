@@ -74,94 +74,92 @@ function toMessage(error: unknown): string {
 </script>
 
 <template>
-  <section v-if="canQuality" class="quality-panel" data-testid="quality-panel">
-    <header class="panel-header">
-      <h3>清洗规则</h3>
-    </header>
-    <p v-if="message" class="panel-message" data-testid="quality-message">{{ message }}</p>
-
-    <table v-if="rules.length" class="quality-table">
-      <thead>
-        <tr>
-          <th>规则</th>
-          <th>启用</th>
-          <th>参数（JSON）</th>
-          <th>最近变更</th>
-          <th>操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="rule in rules" :key="rule.ruleCode" :data-testid="`quality-rule-${rule.ruleCode}`">
-          <td>{{ rule.ruleName }}</td>
-          <td>
-            <input
-              v-model="rule.enabled"
-              type="checkbox"
-              :data-testid="`quality-enabled-${rule.ruleCode}`"
-            />
-          </td>
-          <td>
-            <input
-              v-model="rule.params"
-              :data-testid="`quality-params-${rule.ruleCode}`"
-              placeholder="如 {&quot;min&quot;:1,&quot;max&quot;:100}"
-            />
-          </td>
-          <td class="change-trace">
-            {{ rule.updatedBy || '未变更' }}
-            <span v-if="rule.updatedAt"> · {{ rule.updatedAt }}</span>
-          </td>
-          <td>
-            <button
-              type="button"
-              :data-testid="`quality-save-${rule.ruleCode}`"
-              @click="saveRule(rule)"
-            >
-              保存
-            </button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-else class="empty-state">暂无清洗规则（需初始化内置规则）</p>
-
-    <section class="ledger">
-      <header class="panel-header">
-        <h3>质量处理台账</h3>
-        <div class="ledger-query">
-          <input v-model="batchId" data-testid="ledger-batch-id" placeholder="批次编码（可空=全部）" />
-          <button type="button" data-testid="ledger-query" @click="queryLedger">查询</button>
+  <section v-if="canQuality" data-testid="quality-panel">
+    <article class="rounded-md border border-[#dbe5ef] bg-white p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="h-4 w-1 rounded-full bg-[#1b659f]"></div>
+          <h3 class="text-[13px] font-semibold text-[#17344f]">清洗规则</h3>
         </div>
-      </header>
-      <p v-if="ledgerMessage" class="panel-message" data-testid="ledger-message">{{ ledgerMessage }}</p>
+        <span class="text-[9px] text-[#8a99a7]">规则启停与参数调整写入审计日志</span>
+      </div>
+      <p v-if="message" class="mt-2 rounded-sm border border-[#cfe3d9] bg-[#f2fbf7] px-2.5 py-1.5 text-[9px] text-[#177f59]" data-testid="quality-message">{{ message }}</p>
 
-      <table v-if="ledger.length" class="quality-table" data-testid="ledger-table">
-        <thead>
-          <tr>
-            <th>批次</th>
-            <th>问题类型</th>
-            <th>数据量</th>
-            <th>处理动作</th>
-            <th>规则</th>
-            <th>处理人</th>
-            <th>处理时间</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in ledger" :key="row.id">
-            <td>{{ row.importTaskCode }}</td>
-            <td>{{ row.issueType }}</td>
-            <td>{{ row.recordCount }}</td>
-            <td>{{ row.action }}</td>
-            <td>{{ row.ruleCode || '—' }}</td>
-            <td>{{ row.handledBy }}</td>
-            <td>{{ row.handledAt }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else class="empty-state" data-testid="ledger-empty">暂无台账记录</p>
-      <p v-if="ledgerTotal > 0" class="ledger-total">共 {{ ledgerTotal }} 条</p>
-    </section>
+      <div v-if="rules.length" class="mt-2 divide-y divide-[#edf2f6]">
+        <div v-for="rule in rules" :key="rule.ruleCode" class="flex flex-wrap items-center gap-2 py-2.5" :data-testid="`quality-rule-${rule.ruleCode}`">
+          <div class="min-w-[140px] flex-1">
+            <div class="text-[10px] font-medium text-[#31536b]">{{ rule.ruleName }}</div>
+            <div class="mt-0.5 text-[8px] text-[#93a1ae]">
+              {{ rule.updatedBy || '未变更' }}<span v-if="rule.updatedAt"> · {{ rule.updatedAt }}</span>
+            </div>
+          </div>
+          <label class="flex items-center gap-1.5 text-[9px] text-[#536b7e]">
+            <input v-model="rule.enabled" type="checkbox" :data-testid="`quality-enabled-${rule.ruleCode}`" />
+            启用
+          </label>
+          <input
+            v-model="rule.params"
+            class="h-7 w-[180px] rounded border border-[#d7e3ed] bg-white px-2 text-[9px] outline-none"
+            :data-testid="`quality-params-${rule.ruleCode}`"
+            placeholder="如 {&quot;min&quot;:1,&quot;max&quot;:100}"
+          />
+          <button
+            class="h-7 rounded bg-[#e9f3fc] px-2.5 text-[9px] font-medium text-[#135d99] hover:bg-[#dceefa]"
+            type="button"
+            :data-testid="`quality-save-${rule.ruleCode}`"
+            @click="saveRule(rule)"
+          >
+            保存
+          </button>
+        </div>
+      </div>
+      <p v-else class="py-5 text-center text-[9px] text-[#93a1af]">暂无清洗规则（需初始化内置规则）</p>
+    </article>
+
+    <article class="mt-4 overflow-hidden rounded-md border border-[#dbe5ef] bg-white">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#edf2f7] px-4 py-3">
+        <h3 class="text-[13px] font-semibold text-[#17344f]">质量处理台账</h3>
+        <div class="flex items-center gap-2">
+          <input
+            v-model="batchId"
+            class="h-7 w-[180px] rounded border border-[#d7e3ed] bg-white px-2 text-[9px] outline-none"
+            data-testid="ledger-batch-id"
+            placeholder="批次编码（可空=全部）"
+          />
+          <button class="h-7 rounded bg-[#0f5b95] px-3 text-[9px] font-medium text-white hover:bg-[#0b4b7c]" type="button" data-testid="ledger-query" @click="queryLedger">查询</button>
+        </div>
+      </div>
+      <p v-if="ledgerMessage" class="mx-4 mt-2 rounded-sm border border-[#f0c8bf] bg-[#fff4f1] px-2.5 py-1.5 text-[9px] text-[#a8382f]" data-testid="ledger-message">{{ ledgerMessage }}</p>
+
+      <div v-if="ledger.length" class="overflow-x-auto" data-testid="ledger-table">
+        <table class="w-full min-w-[760px] border-collapse text-left">
+          <thead class="bg-[#f7f9fb] text-[9px] text-[#718396]">
+            <tr>
+              <th class="px-4 py-2 font-medium">批次</th>
+              <th class="px-3 py-2 font-medium">问题类型</th>
+              <th class="px-3 py-2 font-medium">数据量</th>
+              <th class="px-3 py-2 font-medium">处理动作</th>
+              <th class="px-3 py-2 font-medium">规则</th>
+              <th class="px-3 py-2 font-medium">处理人</th>
+              <th class="px-4 py-2 font-medium">处理时间</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#edf2f6] text-[9.5px] text-[#455b6f]">
+            <tr v-for="row in ledger" :key="row.id" class="hover:bg-[#fafcfe]">
+              <td class="px-4 py-2">{{ row.importTaskCode }}</td>
+              <td class="px-3 py-2">{{ row.issueType }}</td>
+              <td class="num px-3 py-2">{{ row.recordCount }}</td>
+              <td class="px-3 py-2">{{ row.action }}</td>
+              <td class="px-3 py-2">{{ row.ruleCode || '—' }}</td>
+              <td class="px-3 py-2">{{ row.handledBy }}</td>
+              <td class="px-4 py-2">{{ row.handledAt }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="py-5 text-center text-[9px] text-[#93a1af]" data-testid="ledger-empty">暂无台账记录</p>
+      <div v-if="ledgerTotal > 0" class="border-t border-[#edf2f7] px-4 py-2 text-[8.5px] text-[#93a1af]">共 {{ ledgerTotal }} 条</div>
+    </article>
   </section>
 </template>
 

@@ -5,16 +5,20 @@ import {
   createReport,
   fetchAchievements,
   fetchAnnualStats,
+  generateAnnualConclusions,
   fetchReportDetail,
   fetchReports,
   fetchReviewOpinions,
   fetchReviewProgress,
   fetchThreeYear,
+  initiateReportReview,
+  submitReportReview,
   type AchievementItem,
   type AnnualStats,
   type ReportCommand,
   type ReportDetail,
   type ReportPage,
+  type ReportReviewCommand,
   type ReviewOpinion,
   type ReviewOpinionCommand,
   type ReviewProgress,
@@ -42,6 +46,8 @@ export const useReportStore = defineStore('report', () => {
   const annualStats = ref<AnnualStats | null>(null)
   const annualLoading = ref(false)
   const annualError = shallowRef<AsyncErrorState | null>(null)
+  const conclusionGenerating = ref(false)
+  const conclusionError = shallowRef<AsyncErrorState | null>(null)
 
   const threeYear = ref<ThreeYearStats | null>(null)
   const threeYearLoading = ref(false)
@@ -54,6 +60,10 @@ export const useReportStore = defineStore('report', () => {
   const reviewProgress = ref<ReviewProgress | null>(null)
   const opinions = ref<ReviewOpinion[]>([])
   const reviewError = shallowRef<AsyncErrorState | null>(null)
+  const reviewSubmitting = ref(false)
+  const reviewActionError = shallowRef<AsyncErrorState | null>(null)
+  const reviewInitiating = ref(false)
+  const reviewInitError = shallowRef<AsyncErrorState | null>(null)
   const opinionSaving = ref(false)
   const opinionError = shallowRef<AsyncErrorState | null>(null)
 
@@ -90,6 +100,40 @@ export const useReportStore = defineStore('report', () => {
     }
   }
 
+  /** 发起报告评审：为历史报告补初始化进度（幂等），成功后刷新详情与列表。 */
+  async function initiateReview(id: number): Promise<boolean> {
+    reviewInitiating.value = true
+    reviewInitError.value = null
+    try {
+      reviewProgress.value = await initiateReportReview(id)
+      await loadList()
+      await loadDetail(id)
+      return true
+    } catch (cause) {
+      reviewInitError.value = toAsyncError(cause)
+      return false
+    } finally {
+      reviewInitiating.value = false
+    }
+  }
+
+  /** 报告评审阶段通过/驳回：成功后刷新进度、报告详情与报告库状态。 */
+  async function reviewReport(id: number, command: ReportReviewCommand): Promise<boolean> {
+    reviewSubmitting.value = true
+    reviewActionError.value = null
+    try {
+      reviewProgress.value = await submitReportReview(id, command)
+      await loadList()
+      await loadDetail(id)
+      return true
+    } catch (cause) {
+      reviewActionError.value = toAsyncError(cause)
+      return false
+    } finally {
+      reviewSubmitting.value = false
+    }
+  }
+
   async function loadAnnualStats(year: number): Promise<void> {
     annualLoading.value = true
     annualError.value = null
@@ -100,6 +144,22 @@ export const useReportStore = defineStore('report', () => {
       annualError.value = toAsyncError(cause)
     } finally {
       annualLoading.value = false
+    }
+  }
+
+  /** 生成/重新生成年度关键结论：成功后原地替换结论列表，失败保留旧数据并显式记录错误。 */
+  async function generateConclusions(year: number): Promise<void> {
+    conclusionGenerating.value = true
+    conclusionError.value = null
+    try {
+      const conclusions = await generateAnnualConclusions(year)
+      if (annualStats.value) {
+        annualStats.value = { ...annualStats.value, conclusions }
+      }
+    } catch (cause) {
+      conclusionError.value = toAsyncError(cause)
+    } finally {
+      conclusionGenerating.value = false
     }
   }
 
@@ -175,6 +235,8 @@ export const useReportStore = defineStore('report', () => {
     annualStats,
     annualLoading,
     annualError,
+    conclusionGenerating,
+    conclusionError,
     threeYear,
     threeYearLoading,
     threeYearError,
@@ -184,6 +246,10 @@ export const useReportStore = defineStore('report', () => {
     reviewProgress,
     opinions,
     reviewError,
+    reviewSubmitting,
+    reviewActionError,
+    reviewInitiating,
+    reviewInitError,
     opinionSaving,
     opinionError,
     creating,
@@ -191,7 +257,10 @@ export const useReportStore = defineStore('report', () => {
     loadList,
     setStatus,
     loadDetail,
+    reviewReport,
+    initiateReview,
     loadAnnualStats,
+    generateConclusions,
     loadThreeYear,
     loadAchievements,
     create,

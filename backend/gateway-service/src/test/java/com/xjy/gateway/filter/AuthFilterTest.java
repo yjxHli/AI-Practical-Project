@@ -68,12 +68,12 @@ class AuthFilterTest {
 
     @Test
     void ac01_validToken_injectsUserContextHeadersAndForwards() {
-        client.get().uri("/api/v1/brand/stats")
+        client.get().uri("/api/v1/dashboard/overview")
                 .header(HttpHeaders.AUTHORIZATION, AuthTestTokens.bearer())
                 .exchange()
                 .expectStatus().isOk();
 
-        assertThat(DATA.lastPath()).isEqualTo("/api/v1/brand/stats");
+        assertThat(DATA.lastPath()).isEqualTo("/api/v1/dashboard/overview");
         assertThat(DATA.header("X-User-Id")).isEqualTo(String.valueOf(AuthTestTokens.USER_ID));
         assertThat(UserHeaders.decodeValue(DATA.header("X-User-Roles"))).isEqualTo("数据分析员");
         assertThat(UserHeaders.decodeValue(DATA.header("X-Perm-Points"))).isEqualTo("数据导入,标签维护");
@@ -82,8 +82,15 @@ class AuthFilterTest {
     }
 
     @Test
+    void ac33_brandStats_publicWithoutToken() {
+        client.get().uri("/api/v1/brand/stats").exchange().expectStatus().isOk();
+
+        assertThat(DATA.lastPath()).isEqualTo("/api/v1/brand/stats");
+    }
+
+    @Test
     void ac02_missingToken_returns401NormalizedResult() {
-        client.get().uri("/api/v1/brand/stats").exchange()
+        client.get().uri("/api/v1/dashboard/overview").exchange()
                 .expectStatus().isUnauthorized()
                 .expectHeader().exists(TraceContext.HEADER_NAME)
                 .expectBody()
@@ -93,7 +100,7 @@ class AuthFilterTest {
 
     @Test
     void ac02_invalidToken_returns401NormalizedResult() {
-        client.get().uri("/api/v1/brand/stats")
+        client.get().uri("/api/v1/dashboard/overview")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-valid-token")
                 .exchange()
                 .expectStatus().isUnauthorized()
@@ -106,7 +113,7 @@ class AuthFilterTest {
         String bearer = AuthTestTokens.bearer();
         blacklistStub().blacklisted = true;
 
-        client.get().uri("/api/v1/brand/stats")
+        client.get().uri("/api/v1/dashboard/overview")
                 .header(HttpHeaders.AUTHORIZATION, bearer)
                 .exchange()
                 .expectStatus().isUnauthorized()
@@ -119,7 +126,7 @@ class AuthFilterTest {
         String bearer = AuthTestTokens.bearer();
         blacklistStub().revokedAt = System.currentTimeMillis();
 
-        client.get().uri("/api/v1/brand/stats")
+        client.get().uri("/api/v1/dashboard/overview")
                 .header(HttpHeaders.AUTHORIZATION, bearer)
                 .exchange()
                 .expectStatus().isUnauthorized()
@@ -129,7 +136,7 @@ class AuthFilterTest {
 
     @Test
     void forgedUserHeaders_areOverwrittenByGateway() {
-        client.get().uri("/api/v1/brand/stats")
+        client.get().uri("/api/v1/dashboard/overview")
                 .header(HttpHeaders.AUTHORIZATION, AuthTestTokens.bearer())
                 .header("X-User-Id", "999")
                 .header("X-User-Roles", "系统管理员")

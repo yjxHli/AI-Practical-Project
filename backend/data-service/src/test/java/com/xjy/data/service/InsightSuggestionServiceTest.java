@@ -44,7 +44,7 @@ class InsightSuggestionServiceTest {
     void setUp() {
         service = new InsightSuggestionService(suggestionMapper, skillTagMapper,
                 new SuggestionItemAssembler(new ObjectMapper()), CLOCK);
-        when(suggestionMapper.countByCodePrefix("ADJ-20261130-")).thenReturn(2L);
+        when(suggestionMapper.maxCodeSuffix("ADJ-20261130-")).thenReturn(2L);
         when(suggestionMapper.insert(any())).thenAnswer(invocation -> {
             SuggestionEntity entity = invocation.getArgument(0);
             entity.setId(42L);

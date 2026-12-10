@@ -1,14 +1,18 @@
 package com.xjy.data.service;
 
 import com.xjy.data.mapper.CollectTaskMapper;
+import com.xjy.data.mapper.DataQualityCardMapper;
 import com.xjy.data.model.CollectExecutionVO;
 import com.xjy.data.model.CollectTask;
 import com.xjy.data.model.CollectTaskCommand;
+import com.xjy.data.model.CollectTaskStatsVO;
 import com.xjy.data.model.CollectTaskVO;
 import com.xjy.web.ApiException;
 import com.xjy.web.ErrorCode;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -23,13 +27,29 @@ public class CollectTaskService {
     private static final Set<String> FREQUENCIES = Set.of("DAILY", "WEEKLY", "MONTHLY");
 
     private final CollectTaskMapper collectTaskMapper;
+    private final DataQualityCardMapper dataQualityCardMapper;
+    private final Clock clock;
 
-    public CollectTaskService(CollectTaskMapper collectTaskMapper) {
+    public CollectTaskService(CollectTaskMapper collectTaskMapper,
+                              DataQualityCardMapper dataQualityCardMapper, Clock clock) {
         this.collectTaskMapper = collectTaskMapper;
+        this.dataQualityCardMapper = dataQualityCardMapper;
+        this.clock = clock;
     }
 
     public List<CollectTaskVO> list() {
         return collectTaskMapper.findAll().stream().map(CollectTaskService::toVO).toList();
+    }
+
+    /**
+     * 采集统计概览：启用任务数 + 今日执行次数（服务器当天 00:00 起）+ 手工补录记录数
+     * （复用数据质量卡统计口径）。Implements: spec.md#REQ-75、AC-93。
+     */
+    public CollectTaskStatsVO stats() {
+        LocalDate today = LocalDate.now(clock);
+        return new CollectTaskStatsVO(collectTaskMapper.countEnabled(),
+                collectTaskMapper.countExecutionsSince(today.atStartOfDay()),
+                dataQualityCardMapper.countManualRecords());
     }
 
     public CollectTaskVO create(CollectTaskCommand command, String createdBy) {

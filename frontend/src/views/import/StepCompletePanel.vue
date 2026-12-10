@@ -1,29 +1,52 @@
 <template>
-  <section data-testid="step-complete">
-    <h2>数据导入与分析已完成</h2>
-    <p class="muted">招聘数据已写入产业数据库，相关报表与分析洞察已同步更新。</p>
-    <p v-if="errorMessage" class="error" data-testid="complete-error">{{ errorMessage }}</p>
+  <section class="mx-auto max-w-[620px] text-center" data-testid="step-complete">
+    <div class="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#e7f6ef]">
+      <svg class="ic text-[38px] text-[#218467]" aria-hidden="true"><use href="#i-check-circle-bold-duotone" /></svg>
+    </div>
+    <h4 class="mt-3 text-[18px] font-semibold text-[#1e4058]">数据导入与分析已完成</h4>
+    <p class="mt-1 text-[10px] text-[#7f91a0]">招聘数据已写入产业数据库，相关看板与分析结果已同步更新。</p>
+    <p v-if="errorMessage" class="mt-2 text-[10px] text-[#a8382f]" data-testid="complete-error">{{ errorMessage }}</p>
 
-    <div class="metrics">
-      <div class="metric">
-        <span>任务编号</span>
-        <strong data-testid="complete-task-code">{{ taskCode || '-' }}</strong>
+    <div class="mt-4 grid grid-cols-3 gap-2.5 text-left">
+      <div class="rounded-sm border border-[#e0eaf2] bg-[#f9fbfd] p-3">
+        <div class="text-[8.5px] text-[#8393a1]">任务编号</div>
+        <div class="num mt-1 truncate text-[11px] font-semibold text-[#2f5069]" data-testid="complete-task-code">{{ taskCode || '-' }}</div>
       </div>
-      <div class="metric">
-        <span>有效记录</span>
-        <strong data-testid="complete-valid-records">{{ validRecords }}</strong>
+      <div class="rounded-sm border border-[#e0eaf2] bg-[#f9fbfd] p-3">
+        <div class="text-[8.5px] text-[#8393a1]">有效记录</div>
+        <div class="num mt-1 text-[11px] font-semibold text-[#2f5069]" data-testid="complete-valid-records">{{ validRecords }}</div>
       </div>
-      <div class="metric">
-        <span>数据质量</span>
-        <strong data-testid="complete-quality">{{ qualityRate.toFixed(1) }}%</strong>
+      <div class="rounded-sm border border-[#e0eaf2] bg-[#f9fbfd] p-3">
+        <div class="text-[8.5px] text-[#8393a1]">数据质量</div>
+        <div class="num mt-1 text-[11px] font-semibold text-[#16815b]" data-testid="complete-quality">{{ qualityRate.toFixed(1) }}%</div>
       </div>
     </div>
 
-    <div class="actions">
-      <RouterLink class="button primary" to="/dashboard">查看产业看板</RouterLink>
-      <RouterLink class="button" to="/analysis">进入岗位分析</RouterLink>
-      <button data-testid="restart-import" @click="$emit('restart')">继续导入</button>
+    <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+      <RouterLink
+        class="flex h-8 items-center gap-1.5 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white hover:bg-[#0b4a7a]"
+        to="/dashboard"
+      >
+        <svg class="ic text-[13px]" aria-hidden="true"><use href="#i-widget-5-linear" /></svg>
+        查看产业看板
+      </RouterLink>
+      <RouterLink
+        class="flex h-8 items-center gap-1.5 rounded border border-[#cfdce7] bg-white px-4 text-[10px] text-[#3d617b] hover:bg-[#f7fafc]"
+        to="/analysis"
+      >
+        <svg class="ic text-[13px]" aria-hidden="true"><use href="#i-chart-2-linear" /></svg>
+        进入岗位分析
+      </RouterLink>
+      <button
+        class="h-8 rounded border border-[#cfdce7] bg-white px-4 text-[10px] text-[#3d617b] hover:bg-[#f7fafc]"
+        type="button"
+        data-testid="restart-import"
+        @click="$emit('restart')"
+      >
+        继续导入
+      </button>
     </div>
+    <p class="mt-3 text-[8px] text-[#9aa7b4]">数据来源已记录至审计日志</p>
   </section>
 </template>
 
@@ -63,45 +86,3 @@ async function load(): Promise<void> {
 }
 </script>
 
-<style scoped>
-.muted {
-  color: #6b7280;
-}
-.error {
-  color: #dc2626;
-}
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin: 16px 0;
-}
-.metric {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px;
-  background: #f9fafb;
-  border-radius: 8px;
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-}
-.button {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid #d1d5db;
-  border-radius: 4px;
-  padding: 8px 16px;
-  text-decoration: none;
-  color: inherit;
-}
-.button.primary {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  color: #fff;
-}
-</style>

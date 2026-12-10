@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { fetchSyncStatus, type SyncStatusVO } from '../api/global'
 import { usePermission } from '../composables/usePermission'
 import GlobalBar from '../components/GlobalBar.vue'
+import { chromeOf } from '../router/chrome'
 import { groupNavItems } from '../router/navigation'
 import { useAuthStore } from '../stores/auth'
 
@@ -19,7 +21,10 @@ const ROUTE_ICONS: Record<string, string> = {
   '/courses': 'i-book-2-bold-duotone',
   '/import': 'i-cloud-upload-bold-duotone',
   '/data-quality': 'i-filter-bold-duotone',
+  '/collect': 'i-folder-with-files-bold-duotone',
   '/reports': 'i-document-text-bold-duotone',
+  '/params': 'i-filter-bold-duotone',
+  '/review': 'i-checklist-bold-duotone',
   '/admin': 'i-settings-bold-duotone'
 }
 
@@ -32,7 +37,29 @@ const navGroups = computed(() => groupNavItems(visibleNav.value))
 const currentTitle = computed(() => (route.meta.title as string | undefined) ?? '产业数据看板')
 const roleLabel = computed(() => authStore.user?.role ?? '未登录')
 const roleInitial = computed(() => roleLabel.value.charAt(0) || '智')
-const todayText = computed(() => new Date().toLocaleDateString('zh-CN'))
+const syncStatus = ref<SyncStatusVO | null>(null)
+const syncFailed = ref(false)
+const syncTimeText = computed(() => {
+  const value = syncStatus.value?.lastUpdatedAt
+  if (!value) {
+    return syncFailed.value ? '同步状态获取失败' : '—'
+  }
+  return value.replace('T', ' ').slice(0, 16)
+})
+const chrome = computed(() => chromeOf(route.path))
+const headerMiddle = computed(() => chrome.value.middle.replace('{syncTime}', syncTimeText.value))
+const footerLine = computed(() => chrome.value.footerLine.replace('{syncTime}', syncTimeText.value))
+const headerStatus = computed(() => (syncFailed.value ? '同步异常' : chrome.value.status))
+const headerBadge = computed(() => (syncFailed.value ? '获取失败' : chrome.value.badge))
+const headerBadgeTone = computed(() => (syncFailed.value ? 'warn' : chrome.value.badgeTone))
+
+onMounted(async () => {
+  try {
+    syncStatus.value = await fetchSyncStatus()
+  } catch {
+    syncFailed.value = true
+  }
+})
 
 function iconOf(path: string): string {
   return ROUTE_ICONS[path] ?? 'i-document-text-bold-duotone'
@@ -95,13 +122,17 @@ async function handleLogout(): Promise<void> {
 
       <div class="m-3 shrink-0 rounded-md border border-white/10 bg-white/[0.05] p-3">
         <div class="flex items-center justify-between">
-          <span class="text-[10px] text-[#9bbbd6]">数据服务状态</span>
-          <span class="flex items-center gap-1 text-[10px] text-[#7ee2b8]">
-            <span class="h-1.5 w-1.5 rounded-full bg-[#58d6a5]"></span>正常
+          <span class="text-[10px] text-[#9bbbd6]">{{ chrome.footerTitle }}</span>
+          <span
+            v-if="chrome.footerTag"
+            class="rounded-sm bg-[#1e5d93] px-1.5 py-0.5 text-[9px] text-[#d9efff]"
+          >{{ chrome.footerTag }}</span>
+          <span v-else class="flex items-center gap-1 text-[10px] text-[#7ee2b8]">
+            <span class="h-1.5 w-1.5 rounded-full bg-[#58d6a5]"></span>{{ chrome.footerStatus }}
           </span>
         </div>
         <div class="mt-2 text-[10px] leading-4 text-[#8eafc9]">
-          数据来源：导入<br />当前角色：<span data-testid="current-role">{{ roleLabel }}</span>
+          {{ footerLine }}<br />当前角色：<span class="text-[#c7e5ff]" data-testid="current-role">{{ roleLabel }}</span>
         </div>
       </div>
     </aside>
@@ -120,17 +151,40 @@ async function handleLogout(): Promise<void> {
           </div>
           <div class="mt-0.5 flex items-center gap-2 text-[11px] text-[#54677b]">
             <span class="flex items-center gap-1.5">
-              <span class="h-1.5 w-1.5 rounded-full bg-[#2a9d72]"></span>
-              数据来源：导入
+              <span
+                class="h-1.5 w-1.5 rounded-full"
+                :class="syncFailed ? 'bg-[#c9862f]' : 'bg-[#2a9d72]'"
+              ></span>
+              <span data-testid="sync-status-text">{{ headerStatus }}</span>
             </span>
             <span class="text-[#c1cad5]">|</span>
-            <span class="num">{{ todayText }}</span>
-            <span class="rounded-sm border border-[#cfe1f3] bg-[#f4f9ff] px-1.5 text-[10px] text-[#1d67a7]">在线</span>
+            <span class="num" data-testid="sync-updated-at">{{ headerMiddle }}</span>
+            <span
+              class="rounded-sm border px-1.5 text-[10px]"
+              :class="
+                headerBadgeTone === 'warn'
+                  ? 'border-[#f0dcb8] bg-[#fffaf1] text-[#9c6a22]'
+                  : 'border-[#cfe1f3] bg-[#f4f9ff] text-[#1d67a7]'
+              "
+              data-testid="sync-badge"
+            >
+              {{ headerBadge }}
+            </span>
           </div>
         </div>
 
         <div class="flex shrink-0 items-center gap-2.5">
-          <GlobalBar />
+          <GlobalBar>
+            <template #middle>
+              <span
+                class="flex h-8 items-center gap-1.5 rounded-md border border-[#d8e2ed] bg-white px-2.5 text-[11px] text-[#344b61]"
+                data-testid="top-role-badge"
+              >
+                <svg class="ic text-[14px] text-[#5b7c9b]" aria-hidden="true"><use href="#i-shield-user-bold-duotone" /></svg>
+                {{ roleLabel }}
+              </span>
+            </template>
+          </GlobalBar>
           <div class="flex items-center gap-2 rounded-md border border-[#e2e9f1] bg-[#f8fafc] py-1 pl-1 pr-2.5">
             <div class="grid h-6 w-6 place-items-center rounded bg-[#dbeafe] text-[10px] font-semibold text-[#15548e]">
               {{ roleInitial }}

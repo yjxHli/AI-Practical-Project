@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   fetchDashboardStatCards,
   fetchDataQualityCard,
+  fetchEmergingWarnings,
   fetchJobDetails,
   fetchJobTrend,
   fetchRegionComparison,
-  fetchShortage,
   fetchSkillRanking,
   type BottomCardsData,
+  type DashboardFilter,
   type DashboardStatCards,
   type JobTrend
 } from '../api/dashboard'
@@ -30,11 +31,21 @@ vi.mock('../api/dashboard', async (importOriginal) => {
     ...actual,
     fetchDashboardStatCards: vi.fn(),
     fetchJobTrend: vi.fn(),
-    fetchShortage: vi.fn(),
+    fetchEmergingWarnings: vi.fn(),
     fetchSkillRanking: vi.fn(),
     fetchRegionComparison: vi.fn(),
     fetchJobDetails: vi.fn(),
     fetchDataQualityCard: vi.fn(),
+    fetchFilterOptions: vi.fn().mockResolvedValue({
+      regions: ['上海市', '南京市', '杭州市'],
+      industries: ['软件和信息技术', '人工智能', '工业互联网', '数字金融'],
+      jobFamilies: [
+        { value: 'SOFTWARE_RD', label: '软件研发' },
+        { value: 'DATA_AI', label: '数据与 AI' },
+        { value: 'TEST_OPS', label: '测试运维' },
+        { value: 'PRODUCT_DESIGN', label: '产品设计' }
+      ]
+    }),
     fetchLatestPeriod: vi.fn().mockResolvedValue({
       latestPublishDate: null,
       periodType: null,
@@ -45,7 +56,7 @@ vi.mock('../api/dashboard', async (importOriginal) => {
 
 const statMock = vi.mocked(fetchDashboardStatCards)
 const trendMock = vi.mocked(fetchJobTrend)
-const shortageMock = vi.mocked(fetchShortage)
+const emergingWarningsMock = vi.mocked(fetchEmergingWarnings)
 const rankingMock = vi.mocked(fetchSkillRanking)
 const regionMock = vi.mocked(fetchRegionComparison)
 const detailsMock = vi.mocked(fetchJobDetails)
@@ -110,7 +121,15 @@ const BOTTOM: BottomCardsData = {
   },
   jobDetails: {
     records: [
-      { jobName: 'AI 应用开发工程师', demandCount: 120, yoy: { computable: true, percent: 24.6 }, coreSkills: ['Python'] }
+      {
+        jobName: 'AI 应用开发工程师',
+        jobFamily: '数据与 AI',
+        demandCount: 120,
+        yoy: { computable: true, percent: 24.6 },
+        coreSkills: ['Python'],
+        shortageIndex: 88,
+        shortageStatus: '紧缺'
+      }
     ],
     total: 86
   },
@@ -125,15 +144,17 @@ const BOTTOM: BottomCardsData = {
   }
 }
 
-function lastStatFilter(): Record<string, string> | undefined {
+function lastStatFilter(): DashboardFilter | undefined {
   const calls = statMock.mock.calls
-  return calls.length === 0 ? undefined : (calls[calls.length - 1][0] as Record<string, string>)
+  return calls.length === 0 ? undefined : calls[calls.length - 1][0]
 }
 
 async function mountView() {
   statMock.mockResolvedValue(STAT_CARDS)
   trendMock.mockResolvedValue(TREND)
-  shortageMock.mockResolvedValue({ courseOnlyCount: 3, jobOnlyCount: 5 })
+  emergingWarningsMock.mockResolvedValue([
+    { skillName: 'AI Agent 开发', growthPercent: 28.4, courseCoveragePercent: 0, warningLevel: '高预警' }
+  ])
   rankingMock.mockResolvedValue(BOTTOM.skillRanking)
   regionMock.mockResolvedValue(BOTTOM.regionComparison)
   detailsMock.mockResolvedValue(BOTTOM.jobDetails)
@@ -144,7 +165,7 @@ async function mountView() {
   useAuthStore().user = { role: '数据分析员', permissions: [], dataScope: '全系统', city: '南京' }
   const store = useDashboardStore()
   store.setPeriod('QUARTER', '2026Q3')
-  store.applyFilter({ region: '江苏省', industry: '互联网', jobFamily: 'SOFTWARE_RD' })
+  store.applyFilter({ region: '江苏省', industry: '软件和信息技术', jobFamily: 'SOFTWARE_RD' })
   const wrapper = mount(DashboardView, {
     global: {
       plugins: [pinia],
@@ -165,14 +186,14 @@ describe('DashboardView', () => {
     expect(router.resolve('/dashboard').name).toBe('dashboard')
   })
 
-  it('AC-34 展示数据口径与当前视图，且看板不包含 AI 洞察面板', async () => {
+  it('AC-34 展示分析周期与当前视图，且看板不包含 AI 洞察面板', async () => {
     const wrapper = await mountView()
 
-    expect(wrapper.get('[data-testid="dashboard-scope-label"]').text()).toContain('去重职位数')
+    expect(wrapper.text()).toMatch(/分析周期：\s*2026\s*年第三季度/)
+    expect(wrapper.text()).toContain('AI 自动分析完成')
     const view = wrapper.get('[data-testid="dashboard-current-view"]').text()
-    expect(view).toContain('2026Q3')
     expect(view).toContain('江苏省')
-    expect(view).toContain('互联网')
+    expect(view).toContain('软件和信息技术')
     expect(view).toContain('软件研发')
     expect(wrapper.find('[data-testid="ai-insight"]').exists()).toBe(false)
   })
@@ -180,44 +201,39 @@ describe('DashboardView', () => {
   it('AC-15~18/AC-96 指标卡：展示需求总量、无法计算同比、技能热度与技能排行', async () => {
     const wrapper = await mountView()
 
-    expect(wrapper.get('[data-testid="job-demand-total"]').text()).toBe('1200')
+    expect(wrapper.get('[data-testid="job-demand-total"]').text()).toBe('1,200')
     expect(wrapper.get('[data-testid="job-demand-yoy"]').text()).toBe('无法计算')
-    expect(wrapper.get('[data-testid="job-demand-pop"]').text()).toBe('5.0%')
+    expect(wrapper.get('[data-testid="job-demand-pop"]').text()).toBe('+5.0%')
     expect(wrapper.get('[data-testid="skill-heat-distinct"]').text()).toBe('326')
     expect(wrapper.get('[data-testid="ai-collab-total"]').text()).toBe('34.7%')
-    expect(wrapper.get('[data-testid="coverage-companies"]').text()).toBe('28416')
+    expect(wrapper.get('[data-testid="coverage-companies"]').text()).toBe('28,416')
     expect(wrapper.get('[data-testid="bottom-card-skill-ranking"]').text()).toContain('大模型')
   })
 
   it('AC-35/AC-19 趋势与紧缺：趋势图、紧缺双向与底部区域/明细/质量卡展示', async () => {
     const wrapper = await mountView()
 
-    expect(wrapper.get('[data-testid="job-trend-chart"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="shortage-course-only"]').text()).toBe('3')
-    expect(wrapper.get('[data-testid="shortage-job-only"]').text()).toBe('5')
+    expect(wrapper.find('[data-testid="job-trend-chart"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="emerging-warning-item"]').text()).toContain('AI Agent 开发')
+    expect(wrapper.get('[data-testid="emerging-warning-level"]').text()).toBe('高预警')
     expect(wrapper.get('[data-testid="region-city"]').text()).toContain('南京')
     expect(wrapper.get('[data-testid="job-detail-row"]').text()).toContain('AI 应用开发工程师')
     expect(wrapper.get('[data-testid="quality-score"]').text()).toBe('90.0%')
   })
 
-  it('AC-14 周期切换联动刷新：季度→年度、年度值变更均自动重新请求', async () => {
+  it('AC-34 看板周期默认取最新有效周期，不提供季度/年度切换控件', async () => {
     const wrapper = await mountView()
+
     expect(lastStatFilter()).toMatchObject({ periodType: 'QUARTER', periodValue: '2026Q3' })
-
-    await wrapper.get('[data-testid="dashboard-period-type"]').setValue('YEAR')
-    await flushPromises()
-    expect(lastStatFilter()).toMatchObject({ periodType: 'YEAR', periodValue: '2026' })
-
-    await wrapper.get('[data-testid="dashboard-period-year"]').setValue('2025')
-    await flushPromises()
-    expect(lastStatFilter()).toMatchObject({ periodType: 'YEAR', periodValue: '2025' })
+    expect(wrapper.find('[data-testid="dashboard-period-type"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-period-year"]').exists()).toBe(false)
   })
 
   it('AC-14 三维筛选与应用筛选：区域/行业/岗位族随请求下发并更新当前视图', async () => {
     const wrapper = await mountView()
 
     await wrapper.get('[data-testid="dashboard-filter-region"]').setValue('上海市')
-    await wrapper.get('[data-testid="dashboard-filter-industry"]').setValue('制造业')
+    await wrapper.get('[data-testid="dashboard-filter-industry"]').setValue('人工智能')
     await wrapper.get('[data-testid="dashboard-filter-jobFamily"]').setValue('DATA_AI')
     await wrapper.get('[data-testid="dashboard-apply-filter"]').trigger('click')
     await flushPromises()
@@ -226,12 +242,12 @@ describe('DashboardView', () => {
       periodType: 'QUARTER',
       periodValue: '2026Q3',
       region: '上海市',
-      industry: '制造业',
+      industry: '人工智能',
       jobFamily: 'DATA_AI'
     })
     const view = wrapper.get('[data-testid="dashboard-current-view"]').text()
     expect(view).toContain('上海市')
-    expect(view).toContain('制造业')
+    expect(view).toContain('人工智能')
     expect(view).toContain('数据与 AI')
   })
 
@@ -239,7 +255,7 @@ describe('DashboardView', () => {
     const wrapper = await mountView()
     expect(trendMock).toHaveBeenLastCalledWith(expect.any(Object), 'month')
 
-    await wrapper.get('[data-testid="dashboard-trend-year"]').trigger('click')
+    await wrapper.get('[data-testid="dashboard-trend-range"]').setValue('year')
     await flushPromises()
 
     expect(trendMock).toHaveBeenLastCalledWith(expect.any(Object), 'year')

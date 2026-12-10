@@ -12,7 +12,7 @@ spring:
   datasource:
     url: ${AI_DB_URL:jdbc:mysql://localhost:3306/ai_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
     username: ${AI_DB_USERNAME:root}
-    password: ${AI_DB_PASSWORD:root}
+    password: ${AI_DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
   data:
     redis:
@@ -25,15 +25,15 @@ mybatis-plus:
 
 model:
   key:
-    # 生产环境必须通过环境变量 MODEL_KEY_SECRET 覆盖（AES 密钥派生自该口令）
-    secret: ${MODEL_KEY_SECRET:dev-only-model-key-secret-0123456789}
+    # 必须通过环境变量 MODEL_KEY_SECRET 提供（AES 密钥派生自该口令）；未配置时启动失败
+    secret: ${MODEL_KEY_SECRET:}
 
 # 生产环境需提供 rocketmq.name-server（或经 Nacos 下发）；缺失时模型路由切换审计无法发送
 
 xxl:
   job:
     admin:
-      addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://localhost:8080/xxl-job-admin}
+      addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://localhost:8090/xxl-job-admin}
     access-token: ${XXL_JOB_ACCESS_TOKEN:}
     executor:
       appname: ai-service

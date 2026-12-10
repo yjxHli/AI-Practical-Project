@@ -27,7 +27,8 @@ public class DashboardExportService {
     private static final Map<String, String> FAMILY_LABELS = Map.of(
             "SOFTWARE_RD", "软件研发",
             "DATA_AI", "数据与 AI",
-            "TEST_OPS", "测试运维");
+            "TEST_OPS", "测试运维",
+            "PRODUCT_DESIGN", "产品设计");
 
     private final DashboardService dashboardService;
     private final ExportRenderer exportRenderer;

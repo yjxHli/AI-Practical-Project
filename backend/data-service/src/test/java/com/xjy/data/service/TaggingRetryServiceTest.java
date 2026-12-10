@@ -53,8 +53,8 @@ class TaggingRetryServiceTest {
 
         service.retry(5L);
 
-        verify(idempotentGuard).release("ai-tagging-task:IMP-20261128-005");
-        verify(idempotentGuard).release("ai-tagging-result:IMP-20261128-005");
+        verify(idempotentGuard).release("ai-tagging-task:IMP-20261128-005#5");
+        verify(idempotentGuard).release("ai-tagging-result:IMP-20261128-005#5");
         verify(importTaskMapper).updateStatus(5L, "ANALYZING", LocalDateTime.now(clock));
         verify(taggingDispatchService).dispatch(5L, "IMP-20261128-005", 100, 90);
     }

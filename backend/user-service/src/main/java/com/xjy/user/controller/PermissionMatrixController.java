@@ -13,7 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * 权限矩阵只读接口：17 项权限点 × 六类角色（仅 GET，无维护入口）。
+ * 权限矩阵只读接口：17 项权限点 × 七类角色（仅 GET，无维护入口）。
  * Implements: spec.md#REQ-63、AC-75；plan.md#1.2 GAP-05、#3.2 /admin/permission-matrix。
  */
 @RestController

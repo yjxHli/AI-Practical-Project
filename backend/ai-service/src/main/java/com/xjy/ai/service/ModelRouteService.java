@@ -81,7 +81,16 @@ public class ModelRouteService {
             return newest != null ? newest : policy.primaryModelId();
         }
         synchronized (this) {
-            return currentActive(policy);
+            Long active = currentActive(policy);
+            // 路由主模型被停用/未载入运行时但仍有其他已启用且已载入模型时，改用可用模型，避免误报 503。
+            if (modelRuntimeRegistry.find(active) == null) {
+                Long newest = newestEnabledApplied(null);
+                if (newest != null) {
+                    activeModelId = newest;
+                    return newest;
+                }
+            }
+            return active;
         }
     }
 

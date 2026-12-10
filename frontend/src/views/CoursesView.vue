@@ -3,7 +3,11 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   createCourseUpdateTask,
+  downloadCourseAttachment,
+  fetchCourseAttachments,
   fetchCourseUpdateTasks,
+  uploadCourseAttachment,
+  type CourseAttachmentVO,
   type CourseCatalog,
   type CourseCommand,
   type CourseUpdateTaskVO,
@@ -22,7 +26,6 @@ import { useCourseStore } from '../stores/course'
 
 const store = useCourseStore()
 const {
-  systemQuery,
   courseQuery,
   systems,
   selectedSystemId,
@@ -71,6 +74,24 @@ const filteredGroups = computed(() => {
   }))
 })
 
+/** 技能更新提示分页：一页 5 条。 */
+const PROMPT_PAGE_SIZE = 5
+const promptPage = ref(1)
+const promptPageCount = computed(() => Math.max(1, Math.ceil(prompts.value.length / PROMPT_PAGE_SIZE)))
+const pagedPrompts = computed(() => {
+  const start = (promptPage.value - 1) * PROMPT_PAGE_SIZE
+  return prompts.value.slice(start, start + PROMPT_PAGE_SIZE)
+})
+
+watch(
+  () => prompts.value.length,
+  () => {
+    if (promptPage.value > promptPageCount.value) {
+      promptPage.value = promptPageCount.value
+    }
+  }
+)
+
 const UNIT_COLORS = ['#175d94', '#2f7dab', '#4f9c94', '#7baec6', '#b7cfdf']
 const unitRows = computed(() => {
   const units = selectedCourse.value?.syllabus ?? []
@@ -85,6 +106,68 @@ const unitRows = computed(() => {
 const updateTasks = ref<CourseUpdateTaskVO[]>([])
 const taskError = ref('')
 const showUpdateModal = ref(false)
+const showSyllabusPreview = ref(false)
+
+const attachments = ref<CourseAttachmentVO[]>([])
+const attachmentError = ref('')
+const attachmentUploading = ref(false)
+const attachmentInput = ref<HTMLInputElement | null>(null)
+
+function fileSizeText(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`
+  }
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+async function loadAttachments(): Promise<void> {
+  attachmentError.value = ''
+  if (selectedCourseId.value === null) {
+    attachments.value = []
+    return
+  }
+  try {
+    attachments.value = await fetchCourseAttachments(selectedCourseId.value)
+  } catch (cause) {
+    attachmentError.value = cause instanceof Error ? cause.message : '课程附件加载失败'
+  }
+}
+
+function triggerAttachmentPick(): void {
+  attachmentInput.value?.click()
+}
+
+async function onAttachmentSelected(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || selectedCourseId.value === null) {
+    return
+  }
+  attachmentUploading.value = true
+  attachmentError.value = ''
+  try {
+    await uploadCourseAttachment(selectedCourseId.value, file)
+    await loadAttachments()
+  } catch (cause) {
+    attachmentError.value = cause instanceof Error ? cause.message : '课程附件上传失败'
+  } finally {
+    attachmentUploading.value = false
+    input.value = ''
+  }
+}
+
+async function onDownloadAttachment(item: CourseAttachmentVO): Promise<void> {
+  attachmentError.value = ''
+  try {
+    const blob = await downloadCourseAttachment(item.courseId, item.id)
+    saveBlob(blob, item.originalName)
+  } catch (cause) {
+    attachmentError.value = cause instanceof Error ? cause.message : '课程附件下载失败'
+  }
+}
 const updateError = ref('')
 const submittingUpdate = ref(false)
 const updateForm = reactive({
@@ -322,14 +405,8 @@ async function submitUpdateTask(): Promise<void> {
 watch(selectedCourseId, () => {
   showUpdateModal.value = false
   void loadUpdateTasks()
+  void loadAttachments()
 })
-
-function previewSyllabus(): void {
-  const target = document.querySelector('[data-testid="syllabus-preview"]')
-  if (target instanceof HTMLElement) {
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-}
 
 onMounted(() => {
   void store.initialize()
@@ -344,15 +421,6 @@ function saveBlob(blob: Blob, fileName: string): void {
   URL.revokeObjectURL(url)
 }
 
-async function onExportCourse(format: SyllabusExportFormat): Promise<void> {
-  const blob = await store.exportCourseSyllabus(format)
-  if (!blob) {
-    return
-  }
-  const code = selectedCourse.value?.courseCode ?? 'course'
-  saveBlob(blob, `course-syllabus-${code}.${format === 'PDF' ? 'pdf' : 'xlsx'}`)
-}
-
 async function onExportSystem(format: SyllabusExportFormat): Promise<void> {
   const blob = await store.exportSystemSyllabus(format)
   if (!blob) {
@@ -362,13 +430,23 @@ async function onExportSystem(format: SyllabusExportFormat): Promise<void> {
     format === 'PDF' ? 'pdf' : 'xlsx'}`)
 }
 
+/** 导出当前课程大纲（REQ-17/AC-22）。 */
+async function onExportCourse(format: SyllabusExportFormat): Promise<void> {
+  const blob = await store.exportCourseSyllabus(format)
+  if (!blob) {
+    return
+  }
+  saveBlob(blob, `${selectedCourse.value?.courseCode ?? 'course'}-syllabus.${
+    format === 'PDF' ? 'pdf' : 'xlsx'}`)
+}
+
 async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
   await store.createSuggestion(prompt.stdTagRef)
 }
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
+  <div class="app-page mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
     <section class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <div class="flex items-center gap-2 text-[10px] text-[#687e92]">
@@ -401,6 +479,16 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
           新增课程
         </button>
         <button
+          class="flex h-8 items-center gap-1.5 rounded-md border border-[#cfdbe8] bg-white px-3 text-[11px] font-medium text-[#34516d] hover:bg-[#f7fafc] disabled:opacity-60"
+          type="button"
+          data-testid="system-syllabus-preview"
+          :disabled="selectedSystemId === null || courses.length === 0"
+          @click="showSyllabusPreview = true"
+        >
+          <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-book-bookmark-bold-duotone" /></svg>
+          预览大纲
+        </button>
+        <button
           class="flex h-8 items-center gap-1.5 rounded-md border border-[#cfdbe8] bg-white px-3 text-[11px] font-medium text-[#34516d] hover:bg-[#f7fafc]"
           type="button"
           data-testid="system-syllabus-export-pdf"
@@ -415,6 +503,7 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
           data-testid="system-syllabus-export-excel"
           @click="onExportSystem('EXCEL')"
         >
+          <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-export-linear" /></svg>
           导出大纲 Excel
         </button>
         <button
@@ -426,13 +515,19 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
           <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-refresh-circle-linear" /></svg>
           同步产业技能标签
         </button>
+        <button
+          class="flex h-8 items-center gap-1.5 rounded-md border border-[#cfdbe8] bg-white px-3 text-[11px] font-medium text-[#34516d] hover:bg-[#f7fafc]"
+          type="button"
+          data-testid="courses-rebuild-prompts"
+          @click="store.rebuildPrompts()"
+        >
+          <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-refresh-circle-linear" /></svg>
+          重建更新提示
+        </button>
       </div>
     </section>
 
-    <form
-      class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#cfe0ef] bg-[#f6fafe] px-4 py-3"
-      @submit.prevent="store.loadSystems()"
-    >
+    <section class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#cfe0ef] bg-[#f6fafe] px-4 py-3">
       <div class="flex items-center gap-3">
         <div class="grid h-9 w-9 place-items-center rounded bg-[#e4f1fc]">
           <svg class="ic text-[20px] text-[#1b6498]" aria-hidden="true"><use href="#i-book-bookmark-bold-duotone" /></svg>
@@ -442,33 +537,39 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
             {{ overview ? `${overview.majorName} · ${overview.academicYear} 学年课程体系` : '课程体系' }}
           </div>
           <div class="mt-0.5 text-[10px] text-[#6f8496]">
-            版本 {{ overview?.versionNo ?? '—' }} · 课程 {{ overview?.courseTotal ?? 0 }} 门 ·
+            版本 {{ overview?.versionNo ?? '—' }} · 覆盖 {{ overview?.courseTotal ?? 0 }} 门课程 ·
             知识图谱覆盖率 {{ overview?.knowledgeGraphCoveragePercent === null || overview?.knowledgeGraphCoveragePercent === undefined ? '无法计算' : `${overview.knowledgeGraphCoveragePercent.toFixed(1)}%` }}
           </div>
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2 text-[10px] text-[#5c758a]">
-        <label class="text-[10px] text-[#7a8a9b]">学年</label>
-        <input v-model="systemQuery.academicYear" class="h-7 w-[104px] rounded border border-[#c4d8e8] bg-white px-2 text-[10px] text-[#2f5674] outline-none" placeholder="如 2025-2026" data-testid="courses-system-year" />
-        <label class="text-[10px] text-[#7a8a9b]">版本</label>
-        <input v-model="systemQuery.versionNo" class="h-7 w-[70px] rounded border border-[#c4d8e8] bg-white px-2 text-[10px] text-[#2f5674] outline-none" placeholder="如 V1" data-testid="courses-system-version" />
-        <button class="h-7 rounded bg-[#e9f3fc] px-3 text-[10px] font-medium text-[#135d99] hover:bg-[#dceefa]" type="button" data-testid="courses-system-query" @click="store.loadSystems()">查询</button>
-        <label class="flex items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-3 text-[10px] text-[#5c758a]">
+        <label class="flex items-center gap-1.5" for="courses-system-select">
+          <svg class="ic text-[13px] text-[#4b84aa]" aria-hidden="true"><use href="#i-filter-linear" /></svg>
           课程体系筛选
-          <select
-            :value="selectedSystemId ?? ''"
-            class="h-7 rounded border border-[#c4d8e8] bg-white px-2 text-[10px] text-[#2f5674] outline-none"
-            data-testid="courses-system-select"
-            @change="onSystemChange"
-          >
-            <option value="" disabled>请选择</option>
-            <option v-for="system in systems" :key="system.id" :value="system.id">
-              {{ system.majorName }} · {{ system.academicYear }} · {{ system.versionNo }}
-            </option>
-          </select>
         </label>
+        <select
+          id="courses-system-select"
+          :value="selectedSystemId ?? ''"
+          class="h-7 rounded border border-[#c4d8e8] bg-white px-2 text-[10px] text-[#2f5674] outline-none focus:border-[#4b8fbf]"
+          data-testid="courses-system-select"
+          title="按学年与版本号筛选课程体系"
+          @change="onSystemChange"
+        >
+          <option value="" disabled>请选择</option>
+          <option v-for="system in systems" :key="system.id" :value="system.id">
+            {{ system.majorName }} · {{ system.academicYear }} · {{ system.versionNo }}
+          </option>
+        </select>
+        <span class="flex items-center gap-1.5">
+          <svg class="ic text-[13px] text-[#4b84aa]" aria-hidden="true"><use href="#i-checklist-minimalistic-bold-duotone" /></svg>
+          知识图谱覆盖率 {{ overview?.knowledgeGraphCoveragePercent === null || overview?.knowledgeGraphCoveragePercent === undefined ? '无法计算' : `${overview.knowledgeGraphCoveragePercent.toFixed(1)}%` }}
+        </span>
+        <span class="flex items-center gap-1.5">
+          <svg class="ic text-[13px] text-[#4b84aa]" aria-hidden="true"><use href="#i-clock-circle-bold-duotone" /></svg>
+          最近同步 <span class="num">—</span>
+        </span>
       </div>
-    </form>
+    </section>
     <p v-if="error" class="mt-2 rounded-md border border-[#f0c8bf] bg-[#fff4f1] px-3 py-2 text-[11px] text-[#b91c1c]" data-testid="courses-error">{{ error }}</p>
 
     <form v-if="showSystemForm" class="mt-3 grid grid-cols-2 gap-3 rounded-md border border-[#dbe5ef] bg-white p-4 xl:grid-cols-4" @submit.prevent="submitSystem">
@@ -541,7 +642,6 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
             <svg class="ic text-[13px] text-[#8999a8]" aria-hidden="true"><use href="#i-magnifer-linear" /></svg>
             <input v-model="courseQuery.keyword" class="w-full bg-transparent text-[10px] outline-none placeholder:text-[#a0acb8]" data-testid="courses-search" placeholder="筛选课程名称 / 编码" />
           </div>
-          <button class="mt-2 w-full rounded border border-[#d8e2ec] bg-white py-1 text-[9px] text-[#64778a] hover:bg-[#f7fafc]" type="button" data-testid="courses-search-btn" @click="store.loadCourses()">搜索</button>
         </div>
         <div class="course-scroll max-h-[560px] overflow-y-auto px-2 py-2">
           <div v-for="group in filteredGroups" :key="group.code" :data-testid="`courses-group-${group.code}`">
@@ -587,7 +687,12 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
             </p>
           </div>
           <div class="flex items-center gap-1.5">
-            <button class="h-7 rounded border border-[#d3dfe9] px-2.5 text-[9px] text-[#48657c] hover:bg-[#f7fafc]" type="button" data-testid="course-preview-outline" @click="previewSyllabus">预览大纲</button>
+            <button class="flex h-7 items-center gap-1 rounded border border-[#cfdbe8] bg-white px-2.5 text-[9px] font-medium text-[#34516d] hover:bg-[#f7fafc]" type="button" data-testid="course-syllabus-export-pdf" @click="onExportCourse('PDF')">
+              导出 PDF
+            </button>
+            <button class="flex h-7 items-center gap-1 rounded border border-[#cfdbe8] bg-white px-2.5 text-[9px] font-medium text-[#34516d] hover:bg-[#f7fafc]" type="button" data-testid="course-syllabus-export-excel" @click="onExportCourse('EXCEL')">
+              导出 Excel
+            </button>
             <button class="flex h-7 items-center gap-1 rounded bg-[#0f5b95] px-2.5 text-[9px] font-medium text-white hover:bg-[#0b4b7c]" type="button" data-testid="course-update-open" @click="openUpdateModal">
               <svg class="ic text-[12px]" aria-hidden="true"><use href="#i-pen-new-square-linear" /></svg>
               发起更新
@@ -611,6 +716,50 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
             <div class="rounded-sm border border-[#e5edf4] bg-white px-3 py-2.5"><div class="text-[9px] text-[#8998a6]">开课学期</div><div class="mt-1 text-[12px] font-semibold text-[#25445d]">{{ selectedCourse.semester ?? '-' }}</div></div>
             <div class="rounded-sm border border-[#e5edf4] bg-white px-3 py-2.5"><div class="text-[9px] text-[#8998a6]">知识技能点</div><div class="num mt-1 text-[13px] font-semibold text-[#25445d]"><span data-testid="course-skill-point-count">{{ knowledgePointCount }}</span> 项</div></div>
             <div class="rounded-sm border border-[#e5edf4] bg-white px-3 py-2.5"><div class="text-[9px] text-[#8998a6]">产业技能标签</div><div class="num mt-1 text-[13px] font-semibold text-[#25445d]"><span data-testid="course-tag-count">{{ linkedTagCount }}</span> 个</div></div>
+          </div>
+
+          <div class="mt-4 rounded-sm border border-[#e5edf4] bg-white" data-testid="course-attachments">
+            <div class="flex items-center justify-between border-b border-[#edf2f7] px-3 py-2">
+              <div class="flex items-center gap-2">
+                <div class="h-3.5 w-1 rounded-full bg-[#1b659f]"></div>
+                <h4 class="text-[11px] font-semibold text-[#17344f]">课程附件</h4>
+              </div>
+              <div class="flex items-center gap-2">
+                <input ref="attachmentInput" class="hidden" type="file" data-testid="course-attachment-input" @change="onAttachmentSelected" />
+                <button
+                  class="rounded border border-[#cfdfea] px-2 py-1 text-[9px] text-[#2c6a91] hover:bg-[#f5fafd] disabled:opacity-60"
+                  type="button"
+                  :disabled="attachmentUploading"
+                  data-testid="course-attachment-upload"
+                  @click="triggerAttachmentPick"
+                >
+                  {{ attachmentUploading ? '上传中…' : '上传附件' }}
+                </button>
+              </div>
+            </div>
+            <p v-if="attachmentError" class="px-3 py-2 text-[9px] text-[#a8382f]" data-testid="course-attachment-error">{{ attachmentError }}</p>
+            <p v-if="attachments.length === 0" class="px-3 py-3 text-[9px] text-[#93a1b1]" data-testid="course-attachment-empty">暂无课程附件（课程大纲/教学单元文档等）</p>
+            <ul v-else class="divide-y divide-[#edf2f6]">
+              <li
+                v-for="item in attachments"
+                :key="item.id"
+                class="flex items-center justify-between px-3 py-2 text-[9.5px] text-[#455b6f]"
+                :data-testid="`course-attachment-row-${item.id}`"
+              >
+                <div class="min-w-0">
+                  <span class="truncate font-medium text-[#2a4c66]">{{ item.originalName }}</span>
+                  <span class="ml-2 text-[8px] text-[#93a1b1]">{{ fileSizeText(item.fileSize) }}</span>
+                </div>
+                <button
+                  class="ml-3 shrink-0 rounded border border-[#cfdfea] px-2 py-0.5 text-[8px] text-[#2c6a91] hover:bg-[#f5fafd]"
+                  type="button"
+                  :data-testid="`course-attachment-download-${item.id}`"
+                  @click="onDownloadAttachment(item)"
+                >
+                  下载
+                </button>
+              </li>
+            </ul>
           </div>
 
           <div class="mt-4 flex items-center justify-between">
@@ -654,51 +803,6 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
               </tbody>
             </table>
           </div>
-
-          <div class="mt-4 rounded-md border border-[#dbe5ef] bg-white p-4">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2.5">
-                <div class="h-4 w-1 rounded-full bg-[#1b659f]"></div>
-                <div>
-                  <h3 class="text-[13px] font-semibold text-[#17344f]">课程单元与课时结构</h3>
-                  <p class="mt-0.5 text-[10px] text-[#8b9aa9]">
-                    《{{ selectedCourse.courseName }}》{{ selectedCourse.hours ?? 0 }} 学时 · {{ unitRows.length }} 个教学单元
-                  </p>
-                </div>
-              </div>
-            </div>
-            <p v-if="unitRows.length === 0" class="mt-2 text-[9px] text-[#93a1b1]">暂无教学单元</p>
-            <template v-else>
-              <div class="mt-4 flex h-4 overflow-hidden rounded-sm">
-                <div v-for="unit in unitRows" :key="unit.unitName" class="h-full" :style="{ width: `${unit.percent}%`, background: unit.color }"></div>
-              </div>
-              <div class="mt-3 space-y-2">
-                <div v-for="unit in unitRows" :key="`row-${unit.unitName}`" class="flex items-center justify-between text-[10px]">
-                  <span class="flex items-center gap-2 text-[#445e73]"><span class="h-2 w-2 rounded-sm" :style="{ background: unit.color }"></span>{{ unit.unitName }}</span>
-                  <span class="num text-[#6b8092]">{{ unit.hours ?? 0 }} 学时 · {{ unit.percent.toFixed(1) }}%</span>
-                </div>
-              </div>
-            </template>
-
-            <div class="mt-3 border-t border-[#edf2f6] pt-3">
-              <div class="flex items-center justify-between">
-                <div class="text-[10px] font-semibold text-[#36566e]">课程更新任务</div>
-                <button class="text-[8px] text-[#236a9b] hover:underline" type="button" data-testid="course-update-open-inline" @click="openUpdateModal">发起更新</button>
-              </div>
-              <p v-if="taskError" class="mt-2 text-[9px] text-[#b91c1c]">{{ taskError }}</p>
-              <div class="mt-2 space-y-1.5" data-testid="update-task-list">
-                <p v-if="updateTasks.length === 0" class="text-[9px] text-[#93a1af]">暂无更新任务。</p>
-                <div v-for="task in updateTasks" :key="task.id" class="rounded-sm border border-[#e5edf4] bg-[#f8fbfd] px-2.5 py-2" data-testid="update-task-item">
-                  <div class="flex items-center justify-between text-[9px]">
-                    <span class="font-medium text-[#345168]">{{ task.updateType }}</span>
-                    <span class="text-[#8d9aa7]">{{ task.status === 'PENDING' ? '待处理' : task.status }}</span>
-                  </div>
-                  <p class="mt-1 text-[9px] leading-4 text-[#6b8092]">{{ task.description }}</p>
-                  <span v-if="task.dueDate" class="text-[8px] text-[#93a1ae]">期望完成 {{ task.dueDate }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </article>
       <article v-else class="col-span-12 flex min-h-[320px] items-center justify-center rounded-md border border-[#dbe5ef] bg-white text-[11px] text-[#7b8b9c] xl:col-span-9">
@@ -706,75 +810,124 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
       </article>
     </section>
 
-    <section class="mt-4 rounded-md border border-[#dbe5ef] bg-white shadow-[0_1px_2px_rgba(15,40,70,0.03)]">
-      <div class="flex items-center justify-between border-b border-[#edf2f7] px-4 py-3.5">
-        <div class="flex items-center gap-2.5">
-          <div class="h-4 w-1 rounded-full bg-[#b27b2d]"></div>
-          <div>
-            <h3 class="text-[13px] font-semibold text-[#17344f]">技能变化对课程更新提示</h3>
-            <p class="mt-0.5 text-[10px] text-[#8b9aa9]">基于最新技能热度自动生成</p>
-          </div>
-        </div>
-        <span class="rounded-sm bg-[#fff7e8] px-2 py-1 text-[9px] text-[#9b6921]">{{ prompts.length }} 项</span>
-      </div>
-      <ul class="divide-y divide-[#edf2f6]" data-testid="update-prompts">
-        <li v-for="(prompt, index) in prompts" :key="prompt.stdTagRef" class="px-4 py-3" :data-testid="`prompt-item-${index}`">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-[10.5px] font-medium text-[#345168]">
-                {{ prompt.skillName }}
-                <span class="ml-1 text-[8px]" :class="prompt.growthRate === null ? 'text-[#8a733e]' : 'text-[#a35a3d]'" data-testid="prompt-growth">
-                  {{ growthText(prompt.growthRate) }}
-                </span>
-              </div>
-              <p class="mt-1 text-[9px] leading-4 text-[#788c9d]">
-                <span data-testid="prompt-coverage">{{ prompt.courseCoverage }}</span> ·
-                <span data-testid="prompt-suggestion">{{ prompt.suggestionText }}</span>
+    <section v-if="selectedCourse" class="mt-4 grid grid-cols-12 gap-4">
+      <article class="col-span-12 rounded-md border border-[#dbe5ef] bg-white p-4 shadow-[0_1px_2px_rgba(15,40,70,0.03)] xl:col-span-7">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="h-4 w-1 rounded-full bg-[#1b659f]"></div>
+            <div>
+              <h3 class="text-[13px] font-semibold text-[#17344f]">课程单元与课时结构</h3>
+              <p class="mt-0.5 text-[10px] text-[#8b9aa9]" data-testid="course-unit-subtitle">
+                《{{ selectedCourse.courseName }}》{{ selectedCourse.hours ?? 0 }} 学时 · {{ unitRows.length }} 个教学单元
               </p>
             </div>
-            <div class="flex shrink-0 items-center gap-1">
-              <em v-if="prompt.pendingUpdate" class="rounded-sm bg-[#fdeee8] px-1.5 py-0.5 text-[8px] not-italic text-[#a95a3b]" data-testid="prompt-pending">待更新</em>
-              <em v-if="prompt.highPriority" class="rounded-sm bg-[#fdeee8] px-1.5 py-0.5 text-[8px] not-italic text-[#a95a3b]" data-testid="prompt-high">高优先级</em>
+          </div>
+          <span class="text-[9px] text-[#7e8f9f]">{{ (overview?.academicYear ?? '2026').slice(0, 4) }} 修订版</span>
+        </div>
+
+        <p v-if="unitRows.length === 0" class="mt-3 text-[9px] text-[#93a1b1]">暂无教学单元</p>
+        <template v-else>
+          <div class="mt-4 flex h-4 overflow-hidden rounded-sm">
+            <div v-for="unit in unitRows" :key="unit.unitName" class="h-full" :style="{ width: `${unit.percent}%`, background: unit.color }"></div>
+          </div>
+          <div class="mt-3 space-y-2">
+            <div v-for="unit in unitRows" :key="`row-${unit.unitName}`" class="flex items-center justify-between text-[10px]">
+              <span class="flex items-center gap-2 text-[#445e73]"><span class="h-2 w-2 rounded-sm" :style="{ background: unit.color }"></span>{{ unit.unitName }}</span>
+              <span class="num text-[#6b8092]">{{ unit.hours ?? 0 }} 学时 · {{ unit.percent.toFixed(1) }}%</span>
             </div>
           </div>
-          <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-            <small v-if="suggestionNos[prompt.stdTagRef]" class="text-[9px] text-[#1f6697]" :data-testid="`prompt-suggestion-no-${index}`">
-              已生成建议 {{ suggestionNos[prompt.stdTagRef] }}
-            </small>
-            <button class="ml-auto rounded border border-[#cfdfea] px-2 py-1 text-[8px] text-[#2c6a91] hover:bg-[#f5fafd]" type="button" :data-testid="`prompt-to-suggestion-${index}`" @click="toSuggestion(prompt)">
-              生成更新建议
+        </template>
+
+        <div class="mt-3 border-t border-[#edf2f6] pt-3">
+          <div class="flex items-center justify-between">
+            <div class="text-[10px] font-semibold text-[#36566e]">课程更新任务</div>
+            <span class="text-[8px] text-[#93a1ae]">最近记录</span>
+          </div>
+          <p v-if="taskError" class="mt-2 text-[9px] text-[#b91c1c]">{{ taskError }}</p>
+          <div class="mt-2 space-y-1.5" data-testid="update-task-list">
+            <p v-if="updateTasks.length === 0" class="text-[9px] text-[#93a1af]">暂无更新任务。</p>
+            <div v-for="task in updateTasks" :key="task.id" class="rounded-sm border border-[#e5edf4] bg-[#f8fbfd] px-2.5 py-2" data-testid="update-task-item">
+              <div class="flex items-center justify-between text-[9px]">
+                <span class="font-medium text-[#345168]">{{ task.updateType }}</span>
+                <span class="text-[#8d9aa7]">{{ task.status === 'PENDING' ? '待处理' : task.status }}</span>
+              </div>
+              <p class="mt-1 text-[9px] leading-4 text-[#6b8092]">{{ task.description }}</p>
+              <span v-if="task.dueDate" class="text-[8px] text-[#93a1ae]">期望完成 {{ task.dueDate }}</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="col-span-12 rounded-md border border-[#dbe5ef] bg-white p-4 shadow-[0_1px_2px_rgba(15,40,70,0.03)] xl:col-span-5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="h-4 w-1 rounded-full bg-[#b27b2d]"></div>
+            <div>
+              <h3 class="text-[13px] font-semibold text-[#17344f]">技能变化对课程更新提示</h3>
+              <p class="mt-0.5 text-[10px] text-[#8b9aa9]">基于最新技能热度自动生成</p>
+            </div>
+          </div>
+          <span class="rounded-sm bg-[#fff7e8] px-2 py-1 text-[9px] text-[#9b6921]">{{ prompts.length }} 项</span>
+        </div>
+        <ul class="mt-3 divide-y divide-[#edf2f6]" data-testid="update-prompts">
+          <li v-for="(prompt, index) in pagedPrompts" :key="prompt.stdTagRef" class="py-2.5" :data-testid="`prompt-item-${index}`">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10.5px] font-medium text-[#345168]">
+                  {{ prompt.skillName }}
+                  <span class="ml-1 text-[8px]" :class="prompt.growthRate === null ? 'text-[#8a733e]' : 'text-[#a35a3d]'" data-testid="prompt-growth">
+                    {{ growthText(prompt.growthRate) }}
+                  </span>
+                </div>
+                <p class="mt-1 text-[9px] leading-4 text-[#788c9d]">
+                  <span data-testid="prompt-coverage">{{ prompt.courseCoverage }}</span> ·
+                  <span data-testid="prompt-suggestion">{{ prompt.suggestionText }}</span>
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <em v-if="prompt.pendingUpdate" class="rounded-sm bg-[#fdeee8] px-1.5 py-0.5 text-[8px] not-italic text-[#a95a3b]" data-testid="prompt-pending">待更新</em>
+                <em v-if="prompt.highPriority" class="rounded-sm bg-[#fdeee8] px-1.5 py-0.5 text-[8px] not-italic text-[#a95a3b]" data-testid="prompt-high">高优先级</em>
+              </div>
+            </div>
+            <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <small v-if="suggestionNos[prompt.stdTagRef]" class="text-[9px] text-[#1f6697]" :data-testid="`prompt-suggestion-no-${index}`">
+                已生成建议 {{ suggestionNos[prompt.stdTagRef] }}
+              </small>
+              <button class="ml-auto rounded border border-[#cfdfea] px-2 py-1 text-[8px] text-[#2c6a91] hover:bg-[#f5fafd]" type="button" :data-testid="`prompt-to-suggestion-${index}`" @click="toSuggestion(prompt)">
+                生成更新任务
+              </button>
+            </div>
+          </li>
+          <li v-if="prompts.length === 0" class="py-4 text-[9px] text-[#93a1b1]">暂无更新提示</li>
+        </ul>
+        <div
+          v-if="promptPageCount > 1"
+          class="mt-2 flex items-center justify-between border-t border-[#edf2f6] pt-2 text-[9px] text-[#7b8b9a]"
+          data-testid="prompt-pagination"
+        >
+          <span>第 {{ promptPage }} / {{ promptPageCount }} 页 · 共 {{ prompts.length }} 项</span>
+          <div class="flex items-center gap-1.5">
+            <button
+              class="rounded border border-[#cfdfea] px-2 py-1 text-[8px] text-[#2c6a91] disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              data-testid="prompt-prev"
+              :disabled="promptPage <= 1"
+              @click="promptPage -= 1"
+            >
+              上一页
+            </button>
+            <button
+              class="rounded border border-[#cfdfea] px-2 py-1 text-[8px] text-[#2c6a91] disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              data-testid="prompt-next"
+              :disabled="promptPage >= promptPageCount"
+              @click="promptPage += 1"
+            >
+              下一页
             </button>
           </div>
-        </li>
-        <li v-if="prompts.length === 0" class="px-4 py-4 text-[9px] text-[#93a1b1]">暂无更新提示</li>
-      </ul>
-    </section>
-
-    <section v-if="selectedCourse" class="mt-4 rounded-md border border-[#dbe5ef] bg-white p-4" data-testid="syllabus-preview">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-[13px] font-semibold text-[#17344f]">课程大纲预览</h3>
-          <p class="mt-0.5 text-[10px] text-[#8b9aa9]">{{ selectedCourse.courseName }}（{{ selectedCourse.courseCode }}）· {{ selectedCourse.catalogLabel }}</p>
         </div>
-        <div class="flex gap-2">
-          <button class="h-7 rounded border border-[#d3dfe9] px-2.5 text-[9px] text-[#48657c] hover:bg-[#f7fafc]" type="button" data-testid="course-syllabus-export-pdf" @click="onExportCourse('PDF')">导出 PDF</button>
-          <button class="h-7 rounded border border-[#d3dfe9] px-2.5 text-[9px] text-[#48657c] hover:bg-[#f7fafc]" type="button" data-testid="course-syllabus-export-excel" @click="onExportCourse('EXCEL')">导出 Excel</button>
-        </div>
-      </div>
-      <p v-if="selectedCourse.syllabus.length === 0" class="mt-3 text-[9px] text-[#93a1b1]">暂无教学单元</p>
-      <div v-else class="mt-3 overflow-x-auto rounded border border-[#e3ebf3]">
-        <table class="w-full min-w-[640px] border-collapse text-left">
-          <thead class="bg-[#f6f9fb] text-[9px] text-[#718396]"><tr><th class="px-3 py-2 font-medium">序号</th><th class="px-3 py-2 font-medium">教学单元</th><th class="px-3 py-2 font-medium">教学内容</th><th class="px-3 py-2 font-medium">学时</th></tr></thead>
-          <tbody class="divide-y divide-[#edf2f6] text-[9.5px] text-[#455b6f]">
-            <tr v-for="(unit, index) in selectedCourse.syllabus" :key="index" :data-testid="`syllabus-preview-row-${index}`">
-              <td class="px-3 py-2">{{ index + 1 }}</td>
-              <td class="px-3 py-2 font-medium text-[#2b475d]">{{ unit.unitName }}</td>
-              <td class="px-3 py-2">{{ unit.content ?? '-' }}</td>
-              <td class="px-3 py-2">{{ unit.hours ?? '-' }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      </article>
     </section>
 
     <div v-show="showCourseModal" class="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-[#0b2238]/40 p-8" data-testid="course-modal">
@@ -875,6 +1028,60 @@ async function toSuggestion(prompt: UpdatePromptVO): Promise<void> {
             <button class="h-8 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white disabled:opacity-60" type="submit" :disabled="submittingUpdate" data-testid="update-task-submit">提交更新任务</button>
           </div>
         </form>
+      </div>
+    </div>
+    <div v-show="showSyllabusPreview" class="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-[#0b2238]/40 p-8" data-testid="syllabus-preview-modal">
+      <div class="w-full max-w-[860px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <div>
+            <h3 class="text-[14px] font-semibold text-[#17344f]">课程大纲预览</h3>
+            <p class="mt-0.5 text-[10px] text-[#8a99a7]">
+              {{ overview?.majorName ?? '当前课程体系' }} {{ overview?.academicYear ?? '' }} {{ overview?.versionNo ?? '' }} · 只读预览，不修改课程数据
+            </p>
+          </div>
+          <button class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]" type="button" data-testid="syllabus-preview-close" @click="showSyllabusPreview = false">
+            <svg class="ic text-[18px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <div class="max-h-[70vh] space-y-4 overflow-auto p-5">
+          <section v-for="group in groupedCourses" :key="group.code">
+            <div class="mb-2 flex items-center gap-2 text-[10px] font-semibold text-[#2a4c66]">
+              <span class="rounded-sm bg-[#eaf3fc] px-2 py-0.5 text-[#195d91]">{{ group.label }}</span>
+              <span class="text-[9px] font-normal text-[#8a99a7]">{{ group.courses.length }} 门</span>
+            </div>
+            <p v-if="group.courses.length === 0" class="text-[9.5px] text-[#93a1b1]">暂无课程</p>
+            <article v-for="course in group.courses" :key="course.id" class="mb-2 rounded-sm border border-[#e5edf4] bg-white px-3 py-2.5">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <div class="text-[11.5px] font-semibold text-[#173650]">
+                  {{ course.courseName }}
+                  <span class="ml-1 text-[9px] font-normal text-[#8c9aa8]">{{ course.courseCode }}</span>
+                </div>
+                <div class="text-[9px] text-[#5b7286]">{{ course.credits ?? '-' }} 学分 · {{ course.hours ?? '-' }} 学时 · {{ course.semester ?? '—' }}</div>
+              </div>
+              <p class="mt-1 text-[9px] leading-5 text-[#667b8d]">{{ course.positioningGoal || '未填写课程定位与能力目标' }}</p>
+              <table v-if="course.syllabus.length > 0" class="mt-2 w-full border-collapse text-[9px]">
+                <thead>
+                  <tr class="bg-[#f5f9fc] text-[#5b7286]">
+                    <th class="border border-[#e5edf4] px-2 py-1 text-left font-medium">教学单元</th>
+                    <th class="border border-[#e5edf4] px-2 py-1 text-left font-medium">教学内容</th>
+                    <th class="w-[60px] border border-[#e5edf4] px-2 py-1 text-right font-medium">学时</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="unit in course.syllabus" :key="`${course.id}-${unit.unitName}`">
+                    <td class="border border-[#e5edf4] px-2 py-1 text-[#2a4c66]">{{ unit.unitName }}</td>
+                    <td class="border border-[#e5edf4] px-2 py-1 text-[#667b8d]">{{ unit.content || '—' }}</td>
+                    <td class="num border border-[#e5edf4] px-2 py-1 text-right text-[#2a4c66]">{{ unit.hours ?? '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-else class="mt-1.5 text-[9px] text-[#93a1b1]">暂无教学单元</p>
+            </article>
+          </section>
+        </div>
+        <div class="flex justify-end border-t border-[#e5edf4] px-5 py-3">
+          <button class="h-8 rounded border border-[#d3dfe9] px-4 text-[10px] text-[#5e7284]" type="button" @click="showSyllabusPreview = false">关闭</button>
+        </div>
       </div>
     </div>
   </div>

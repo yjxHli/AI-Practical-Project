@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchPrediction } from '../../api/prediction'
+import { fetchPrediction, type PredictionVO } from '../../api/prediction'
 import { ApiError } from '../../types/api'
 import PredictionPanel from './PredictionPanel.vue'
 
@@ -19,7 +19,7 @@ vi.mock('../../api/prediction', async (importOriginal) => {
 
 const predictionMock = vi.mocked(fetchPrediction)
 
-const QUARTER_RESULT = {
+const QUARTER_RESULT: PredictionVO = {
   periodType: 'QUARTER',
   targetPeriod: '2027Q1',
   predictedValue: 23.4,

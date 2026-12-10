@@ -86,14 +86,15 @@ export function isApprovalSubmitted(value: unknown): value is ApprovalSubmitted 
   )
 }
 
-/** 六类角色（与后端 RoleCode 编码一致）。 */
+/** 七类角色（与后端 RoleCode 编码一致，含超级管理员）。 */
 export const ROLE_OPTIONS: Array<{ code: string; name: string }> = [
   { code: 'SYS_ADMIN', name: '系统管理员' },
   { code: 'SEC_ADMIN', name: '安全管理员' },
   { code: 'AUDITOR', name: '审计员' },
   { code: 'MAJOR_LEADER', name: '专业负责人' },
   { code: 'TEACHER', name: '教师' },
-  { code: 'DATA_ANALYST', name: '数据分析员' }
+  { code: 'DATA_ANALYST', name: '数据分析员' },
+  { code: 'SUPER_ADMIN', name: '超级管理员' }
 ]
 
 /** 数据范围三项（与后端 DataScope 编码一致，v2.23）。 */

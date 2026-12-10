@@ -67,7 +67,14 @@ export const useImportStore = defineStore('import', () => {
     uploadId.value = init.uploadId
     chunkSize.value = init.chunkSize
     totalChunks.value = Math.ceil(file.size / init.chunkSize)
-    const status = await fetchUploadStatus(init.uploadId)
+    let status
+    try {
+      status = await fetchUploadStatus(init.uploadId)
+    } catch (error) {
+      phase.value = 'failed'
+      errorMessage.value = messageOf(error)
+      return null
+    }
     uploadedSeqs.value = [...status.uploadedSeqs].sort((a, b) => a - b)
     return uploadRemaining(file)
   }
@@ -98,7 +105,15 @@ export const useImportStore = defineStore('import', () => {
       }
       uploadedSeqs.value = [...uploadedSeqs.value, seq].sort((a, b) => a - b)
     }
-    const created = await completeUpload(uploadId.value)
+    // 分片全部完成不等于任务生成成功：合并/解析失败必须显式提示并解除“上传中”，否则界面永久卡住。
+    let created: ImportTaskResult
+    try {
+      created = await completeUpload(uploadId.value)
+    } catch (error) {
+      phase.value = 'failed'
+      errorMessage.value = messageOf(error)
+      throw error
+    }
     task.value = created
     phase.value = 'completed'
     return created

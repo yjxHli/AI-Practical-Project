@@ -2,6 +2,7 @@ package com.xjy.data.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xjy.data.config.ImportProperties;
 import com.xjy.data.mapper.ImportTaskMapper;
 import com.xjy.data.model.CompanyIndustryCandidateVO;
 import com.xjy.data.model.ImportTaskEntity;
@@ -34,15 +35,19 @@ public class ImportTaskService {
     private static final String STATUS_PENDING = "PENDING";
     private static final String STATUS_FAILED = "FAILED";
     private static final String STATUS_COLLECT_RUNNING = "RUNNING";
+    private static final String BATCH_PENDING = "PENDING";
 
     private final ImportTaskMapper importTaskMapper;
     private final ImportFileParser importFileParser;
+    private final ImportProperties importProperties;
     private final Clock clock;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public ImportTaskService(ImportTaskMapper importTaskMapper, ImportFileParser importFileParser, Clock clock) {
+    public ImportTaskService(ImportTaskMapper importTaskMapper, ImportFileParser importFileParser,
+                             ImportProperties importProperties, Clock clock) {
         this.importTaskMapper = importTaskMapper;
         this.importFileParser = importFileParser;
+        this.importProperties = importProperties;
         this.clock = clock;
     }
 
@@ -87,6 +92,10 @@ public class ImportTaskService {
         if (storedFile == null || !Files.isRegularFile(storedFile)) {
             throw new ApiException(ErrorCode.NOT_FOUND, "上传文件不存在，无法生成导入任务");
         }
+        if (fileSizeBytes > importProperties.getLargeFileThreshold().toBytes()) {
+            return createLargeFileTask(storedFile, fileName, fileSizeBytes, sourceChannel,
+                    collectTaskId);
+        }
         List<ImportFileParser.ParsedRow> dataRows = new ArrayList<>();
         importFileParser.parse(storedFile, fileName, dataRows::add);
         if (dataRows.isEmpty()) {
@@ -96,30 +105,55 @@ public class ImportTaskService {
         List<ImportTempRecordEntity> records = buildTempRecords(dataRows);
         List<CompanyIndustryCandidateVO> companyIndustries = resolveCompanyIndustries(dataRows, records);
 
+        ImportTaskEntity task = newTask(fileName, storedFile, fileSizeBytes, sourceChannel,
+                dataRows.size());
+        persistTask(task, collectTaskId);
+        records.forEach(record -> record.setTaskId(task.getId()));
+        importTaskMapper.insertTempRecords(records);
+
+        return new ImportTaskVO(task.getId(), task.getTaskCode(), fileName, fileSizeBytes,
+                dataRows.size(), STATUS_PENDING, companyIndustries);
+    }
+
+    /**
+     * 大文件只落任务、不解析：由 largeFileOrchestrationJob 分批写入临时表（断点续跑），
+     * 解析完成后才允许人工触发校验入库。
+     * Implements: spec.md#NFR-09、AC-87；plan.md#1.4 AD-10。
+     */
+    private ImportTaskVO createLargeFileTask(Path storedFile, String fileName, long fileSizeBytes,
+                                             String sourceChannel, Long collectTaskId) {
+        ImportTaskEntity task = newTask(fileName, storedFile, fileSizeBytes, sourceChannel, 0);
+        task.setBatchStatus(BATCH_PENDING);
+        persistTask(task, collectTaskId);
+        return new ImportTaskVO(task.getId(), task.getTaskCode(), fileName, fileSizeBytes,
+                0, STATUS_PENDING, List.of());
+    }
+
+    private ImportTaskEntity newTask(String fileName, Path storedFile, long fileSizeBytes,
+                                     String sourceChannel, int totalRecords) {
         ImportTaskEntity task = new ImportTaskEntity();
         task.setTaskCode(nextTaskCode());
         task.setFileName(fileName);
         task.setFileObjectKey(storedFile.toString());
         task.setFileSizeBytes(fileSizeBytes);
         task.setSourceChannel(sourceChannel);
-        task.setTotalRecords(dataRows.size());
+        task.setTotalRecords(totalRecords);
         task.setStatus(STATUS_PENDING);
+        return task;
+    }
+
+    private void persistTask(ImportTaskEntity task, Long collectTaskId) {
         if (collectTaskId == null) {
             importTaskMapper.insert(task);
         } else {
             task.setCollectTaskId(collectTaskId);
             task.setCollectStatus(STATUS_COLLECT_RUNNING);
-            task.setFetchedBytes(fileSizeBytes);
+            task.setFetchedBytes(task.getFileSizeBytes());
             importTaskMapper.insertCollected(task);
         }
         if (task.getId() == null) {
             throw new IllegalStateException("导入任务主键回填失败: " + task.getTaskCode());
         }
-        records.forEach(record -> record.setTaskId(task.getId()));
-        importTaskMapper.insertTempRecords(records);
-
-        return new ImportTaskVO(task.getId(), task.getTaskCode(), fileName, fileSizeBytes,
-                dataRows.size(), STATUS_PENDING, companyIndustries);
     }
 
     private String nextTaskCode() {

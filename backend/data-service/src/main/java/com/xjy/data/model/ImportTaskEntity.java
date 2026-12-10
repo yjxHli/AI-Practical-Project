@@ -14,6 +14,8 @@ public class ImportTaskEntity {
     private String sourceChannel;
     private Integer totalRecords;
     private String status;
+    private String batchStatus;
+    private String batchMessage;
     private Long collectTaskId;
     private String collectStatus;
     private Long fetchedBytes;
@@ -81,6 +83,22 @@ public class ImportTaskEntity {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getBatchStatus() {
+        return batchStatus;
+    }
+
+    public void setBatchStatus(String batchStatus) {
+        this.batchStatus = batchStatus;
+    }
+
+    public String getBatchMessage() {
+        return batchMessage;
+    }
+
+    public void setBatchMessage(String batchMessage) {
+        this.batchMessage = batchMessage;
     }
 
     public Long getCollectTaskId() {

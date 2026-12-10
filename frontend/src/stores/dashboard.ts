@@ -1,21 +1,23 @@
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
   fetchDashboardStatCards,
   fetchDataQualityCard,
+  fetchEmergingWarnings,
   fetchJobDetails,
   fetchJobTrend,
   fetchLatestPeriod,
   fetchRegionComparison,
-  fetchShortage,
   fetchSkillRanking,
   type BottomCardsData,
   type DashboardFilter,
   type DashboardStatCards,
+  type EmergingWarning,
+  type JobDetail,
   type JobTrend,
   type LatestPeriod,
+  type PageResult,
   type PeriodType,
-  type Shortage,
   type TrendView
 } from '../api/dashboard'
 import { useAsyncState } from '../composables/useAsyncState'
@@ -72,7 +74,18 @@ export const useDashboardStore = defineStore('dashboard', () => {
 
   const statState = useAsyncState<DashboardStatCards>(() => fetchDashboardStatCards(snapshot()))
   const trendState = useAsyncState<JobTrend>(() => fetchJobTrend(snapshot(), trendView.value))
-  const shortageState = useAsyncState<Shortage>(() => fetchShortage(snapshot()))
+  const emergingWarningsState = useAsyncState<EmergingWarning[]>(() => fetchEmergingWarnings(snapshot()))
+
+  /** 岗位需求明细分页：初始页由底部聚合加载，翻页仅刷新该卡片。 */
+  const jobDetailPage = ref(1)
+  const jobDetailData = ref<PageResult<JobDetail> | null>(null)
+  const jobDetailLoading = ref(false)
+  const jobDetailError = ref<unknown>(null)
+  const jobDetailPageCount = computed(() => {
+    const total = jobDetailData.value?.total ?? 0
+    return Math.max(1, Math.ceil(total / JOB_DETAIL_PAGE_SIZE))
+  })
+
   const bottomState = useAsyncState<BottomCardsData>(async () => {
     const city = useAuthStore().user?.city ?? ''
     const [skillRanking, regionComparison, jobDetails, dataQuality] = await Promise.all([
@@ -81,8 +94,28 @@ export const useDashboardStore = defineStore('dashboard', () => {
       fetchJobDetails(snapshot(), 1, JOB_DETAIL_PAGE_SIZE),
       fetchDataQualityCard()
     ])
+    jobDetailData.value = jobDetails
+    jobDetailPage.value = 1
     return { skillRanking, regionComparison, jobDetails, dataQuality }
   })
+
+  /** 切换岗位明细页：仅请求当前页，失败保留原页并显式记录错误。 */
+  async function setJobDetailPage(page: number): Promise<void> {
+    const target = Math.min(Math.max(page, 1), jobDetailPageCount.value)
+    if (target === jobDetailPage.value && jobDetailData.value) {
+      return
+    }
+    jobDetailLoading.value = true
+    jobDetailError.value = null
+    try {
+      jobDetailData.value = await fetchJobDetails(snapshot(), target, JOB_DETAIL_PAGE_SIZE)
+      jobDetailPage.value = target
+    } catch (cause) {
+      jobDetailError.value = cause
+    } finally {
+      jobDetailLoading.value = false
+    }
+  }
 
   function setPeriod(periodType: PeriodType, periodValue: string): void {
     filter.periodType = periodType
@@ -134,7 +167,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
   }
 
   async function load(): Promise<void> {
-    await Promise.all([statState.run(), trendState.run(), shortageState.run(), bottomState.run()])
+    await Promise.all([statState.run(), trendState.run(), emergingWarningsState.run(), bottomState.run()])
   }
 
   return {
@@ -148,13 +181,20 @@ export const useDashboardStore = defineStore('dashboard', () => {
     trendLoading: trendState.loading,
     trendEmpty: trendState.empty,
     trendError: trendState.error,
-    shortage: shortageState.data,
-    shortageLoading: shortageState.loading,
-    shortageError: shortageState.error,
+    emergingWarnings: emergingWarningsState.data,
+    emergingWarningsLoading: emergingWarningsState.loading,
+    emergingWarningsEmpty: emergingWarningsState.empty,
+    emergingWarningsError: emergingWarningsState.error,
     bottomCards: bottomState.data,
     bottomLoading: bottomState.loading,
     bottomEmpty: bottomState.empty,
     bottomError: bottomState.error,
+    jobDetails: jobDetailData,
+    jobDetailPage,
+    jobDetailPageCount,
+    jobDetailLoading,
+    jobDetailError,
+    setJobDetailPage,
     setPeriod,
     applyFilter,
     resetFilter,

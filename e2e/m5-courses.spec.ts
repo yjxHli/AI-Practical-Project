@@ -40,7 +40,7 @@ async function login(page: Page): Promise<void> {
   await page.goto('/login')
   await page.getByTestId('account').fill(ACCOUNT as string)
   await page.getByTestId('password').fill(PASSWORD as string)
-  await page.getByRole('button', { name: '登录' }).click()
+  await page.locator('form button[type="submit"]').click()
   await page.waitForURL((url) => !url.pathname.startsWith('/login'))
 }
 
@@ -54,7 +54,6 @@ test('M5-01 课程体系→课程→技能点关联→概览→同步标签→�
 
   // AC-53 同步产业技能标签：课程侧副本生效（标签候选在选中课程后可见）
   await page.getByTestId('courses-sync-tags').click()
-  const tagOptions = page.locator('[data-testid^="tag-option-"]')
 
   // AC-21 新建课程体系（专业/学年/版本必填，创建后切换为当前体系）
   const stamp = Date.now()
@@ -66,6 +65,8 @@ test('M5-01 课程体系→课程→技能点关联→概览→同步标签→�
   await expect(page.getByTestId('courses-system-select')).toContainText('E2E-V1')
 
   // AC-22 在体系下新建课程（含大纲教学单元），目录分组可见
+  await page.getByTestId('course-create-toggle').click()
+  await expect(page.getByTestId('course-form')).toBeVisible()
   await page.getByTestId('course-name').fill('E2E 数据结构')
   await page.getByTestId('course-code').fill(`E2E-CS-${stamp}`)
   await page.getByTestId('syllabus-add-unit').click()
@@ -76,17 +77,28 @@ test('M5-01 课程体系→课程→技能点关联→概览→同步标签→�
 
   // AC-23 新建知识技能点并关联产业技能标签（保存即入知识图谱）
   await page.locator('[data-testid^="course-item-"]').filter({ hasText: 'E2E 数据结构' }).click()
-  await expect(tagOptions.first()).toBeVisible({ timeout: 30_000 })
+  await page.getByTestId('skill-point-create-toggle').click()
+  await expect(page.getByTestId('skill-point-modal')).toBeVisible()
+  // 同步列表同时包含 STD 与 INDUSTRY 标签；覆盖率只统计产业标签，显式选择 E2ECovered。
+  const coveredTagOption = page
+    .getByTestId('skill-point-tags')
+    .locator('label')
+    .filter({ hasText: 'E2ECovered' })
+    .locator('input[type="checkbox"]')
+  await expect(coveredTagOption).toBeVisible({ timeout: 30_000 })
   const skillCode = `E2E-SP-${stamp}`
   await page.getByTestId('skill-point-code').fill(skillCode)
   await page.getByTestId('skill-point-name').fill('掌握线性表')
   await page.getByTestId('skill-point-bloom').selectOption('APPLY')
-  await tagOptions.first().check()
+  await coveredTagOption.check()
   await page.getByTestId('skill-point-submit').click()
   await expect(page.getByTestId('skill-point-list')).toContainText(skillCode)
 
   // AC-52 概览指标与知识图谱覆盖率（覆盖 1/2 产业标签 = 50.0%，OPEN-07 口径）
   await page.getByTestId('courses-sync-tags').click()
+  // 更新提示 GET 仅读取持久化结果；通过页面可见的“重建更新提示”入口重建后刷新数据。
+  await page.getByTestId('courses-rebuild-prompts').click()
+  await expect(page.getByTestId('update-prompts')).toBeVisible()
   await expect(page.getByTestId('overview-course-total')).toHaveText('1')
   await expect(page.getByTestId('overview-skill-points')).toHaveText('1')
   await expect(page.getByTestId('overview-coverage')).toContainText('50.0%')
@@ -102,10 +114,12 @@ test('M5-01 课程体系→课程→技能点关联→概览→同步标签→�
   await expect(coveredPrompt.getByTestId('prompt-high')).toBeVisible()
   await expect(coveredPrompt.getByTestId('prompt-pending')).toBeVisible()
 
-  // AC-22 课程大纲预览与导出（单课程 PDF/Excel + 整体系 PDF）
-  const preview = page.getByTestId('syllabus-preview')
+  // AC-22 课程大纲预览与导出（右上角预览弹窗 + 单课程 PDF/Excel + 整体系 PDF）
+  await page.getByTestId('system-syllabus-preview').click()
+  const preview = page.getByTestId('syllabus-preview-modal')
   await expect(preview).toBeVisible()
   await expect(preview).toContainText('线性表')
+  await page.getByTestId('syllabus-preview-close').click()
 
   const coursePdf = page.waitForEvent('download')
   await page.getByTestId('course-syllabus-export-pdf').click()

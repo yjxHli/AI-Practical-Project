@@ -103,9 +103,11 @@ describe('TaskList', () => {
 
     await wrapper.get('[data-testid="resume-1"]').trigger('click')
     await wrapper.get('[data-testid="view-result-4"]').trigger('click')
+    await wrapper.get('[data-testid="view-result-3"]').trigger('click')
 
     expect(wrapper.emitted('resume-mapping')?.[0]).toEqual([1])
-    expect(wrapper.emitted('view-result')?.[0]).toEqual([4])
+    expect(wrapper.emitted('view-result')?.[0]).toEqual([4, 'IMP-20261127-001'])
+    expect(wrapper.emitted('view-result')?.[1]).toEqual([3, 'IMP-20261127-001'])
   })
 
   it('AC-58 任务搜索：按关键词与状态查询并展示匹配结果', async () => {

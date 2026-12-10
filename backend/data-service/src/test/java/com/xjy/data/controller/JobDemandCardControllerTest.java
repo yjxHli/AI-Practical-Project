@@ -37,7 +37,10 @@ class JobDemandCardControllerTest {
   @BeforeEach
   void setUp() {
     dashboardService = mock(DashboardService.class);
-    mockMvc = MockMvcBuilders.standaloneSetup(new DashboardController(dashboardService))
+    mockMvc = MockMvcBuilders.standaloneSetup(
+            new DashboardController(dashboardService,
+                    mock(com.xjy.data.stats.EmergingWarningService.class),
+                    mock(com.xjy.data.service.FilterOptionService.class)))
         .setControllerAdvice(new GlobalExceptionHandler())
         .build();
   }

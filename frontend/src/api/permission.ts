@@ -1,7 +1,7 @@
 import { request } from './http'
 
 /**
- * 权限矩阵只读 API（17 项权限点 × 六类角色，无维护入口）。
+ * 权限矩阵只读 API（17 项权限点 × 七类角色，无维护入口）。
  * Implements: plan.md#3.2 /api/v1/admin/permission-matrix；spec.md#REQ-63、AC-75。
  */
 

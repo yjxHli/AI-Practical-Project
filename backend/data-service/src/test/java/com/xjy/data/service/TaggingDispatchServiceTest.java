@@ -44,15 +44,16 @@ class TaggingDispatchServiceTest {
     }
 
     @Test
-    @DisplayName("AC-57 投递打标任务：Topic=ai-tagging-task，批次业务键=导入任务编码，消息含记录快照")
+    @DisplayName("AC-57 投递打标任务：Topic=ai-tagging-task，批次业务键=任务编码#主键，消息含记录快照")
     void ac57_dispatchTaggingTask() throws Exception {
         service.dispatch(7L, "IMP-20261127-007", 10, 8);
 
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
-        verify(messagePublisher).publish(eq(MqTopic.AI_TAGGING_TASK), eq("IMP-20261127-007"),
+        verify(messagePublisher).publish(eq(MqTopic.AI_TAGGING_TASK), eq("IMP-20261127-007#7"),
                 payload.capture());
         JsonNode body = objectMapper.readTree(payload.getValue());
         assertThat(body.get("taskCode").asText()).isEqualTo("IMP-20261127-007");
+        assertThat(body.get("taskId").asLong()).isEqualTo(7L);
         assertThat(body.get("records")).hasSize(1);
         assertThat(body.get("records").get(0).get("recordId").asLong()).isEqualTo(11L);
         assertThat(body.get("records").get(0).get("companyName").asText()).isEqualTo("验收企业");
@@ -63,7 +64,7 @@ class TaggingDispatchServiceTest {
     @DisplayName("AC-57 投递失败显式暴露不吞异常，重试可再次投递成功")
     void ac57_publishFailureExposedAndRetryable() {
         doThrow(new IllegalStateException("MQ 不可用")).doNothing()
-                .when(messagePublisher).publish(eq(MqTopic.AI_TAGGING_TASK), eq("IMP-1"), any());
+                .when(messagePublisher).publish(eq(MqTopic.AI_TAGGING_TASK), eq("IMP-1#1"), any());
 
         assertThatThrownBy(() -> service.dispatch(1L, "IMP-1", 2, 1))
                 .isInstanceOf(IllegalStateException.class)
@@ -71,7 +72,7 @@ class TaggingDispatchServiceTest {
 
         service.dispatch(1L, "IMP-1", 2, 1);
         verify(messagePublisher, org.mockito.Mockito.times(2))
-                .publish(eq(MqTopic.AI_TAGGING_TASK), eq("IMP-1"), any());
+                .publish(eq(MqTopic.AI_TAGGING_TASK), eq("IMP-1#1"), any());
     }
 
     @Test

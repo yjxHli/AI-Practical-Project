@@ -1,4 +1,4 @@
-import { request } from './http'
+import { download, request } from './http'
 
 /**
  * 看板查询 API：统一周期（季度/年度）与三维筛选（区域/行业/岗位族）。
@@ -147,12 +147,23 @@ export interface RegionComparison {
   dataScopeLabel: string
 }
 
-/** 岗位需求明细项（无紧缺指数与状态字段）。 */
+/** 岗位需求明细项：含岗位族、紧缺指数（0-100）与状态（紧缺/关注/平稳）。 */
 export interface JobDetail {
   jobName: string
+  jobFamily: string
   demandCount: number
   yoy: ChangeRate
   coreSkills: string[]
+  shortageIndex: number | null
+  shortageStatus: string
+}
+
+/** 新兴技能预警：增速、课程覆盖率（100/0/null）与预警等级。 */
+export interface EmergingWarning {
+  skillName: string
+  growthPercent: number | null
+  courseCoveragePercent: number | null
+  warningLevel: string
 }
 
 export interface PageResult<T> {
@@ -182,12 +193,6 @@ export interface DataQualityCard {
   qualityScorePercent: number | null
   recentImports: RecentImportTask[]
   qualityReportDownloadUrl: string
-}
-
-/** 紧缺双向指标："课程有、岗位无"与"岗位要、课程无"两个数量。 */
-export interface Shortage {
-  courseOnlyCount: number
-  jobOnlyCount: number
 }
 
 /** 看板底部四模块聚合数据。 */
@@ -274,6 +279,21 @@ export function fetchEnterpriseCoverageCard(
   return { jobDemand, skillHeat, aiCollab, enterpriseCoverage }
 }
 
+/** 筛选枚举：区域（工作城市）、行业与岗位族由后端字典提供。 */
+export interface FilterOptions {
+  regions: string[]
+  industries: string[]
+  jobFamilies: Array<{ value: string; label: string }>
+}
+
+/** 看板与分析页共用筛选枚举：GET /dashboard/filter-options。 */
+export function fetchFilterOptions(): Promise<FilterOptions> {
+  return request<FilterOptions>({
+    url: '/dashboard/filter-options',
+    method: 'get'
+  })
+}
+
 /** 最新有数据周期：前端首次进入时用于默认周期回退（无数据返回 null）。 */
 export function fetchLatestPeriod(): Promise<LatestPeriod> {
   return request<LatestPeriod>({
@@ -297,10 +317,10 @@ export function fetchJobTrend(
   })
 }
 
-/** 紧缺双向指标：GET /dashboard/shortage（REQ-15）。 */
-export function fetchShortage(filter: DashboardFilter): Promise<Shortage> {
-  return request<Shortage>({
-    url: '/dashboard/shortage',
+/** 新兴技能预警：GET /dashboard/emerging-warnings。 */
+export function fetchEmergingWarnings(filter: DashboardFilter): Promise<EmergingWarning[]> {
+  return request<EmergingWarning[]>({
+    url: '/dashboard/emerging-warnings',
     method: 'get',
     params: dashboardParams(filter)
   })
@@ -352,4 +372,9 @@ export function fetchDataQualityCard(): Promise<DataQualityCard> {
     url: '/dashboard/data-quality',
     method: 'get'
   })
+}
+
+/** 下载数据质量报告（CSV，需 JWT；走带鉴权的 blob 下载）。 */
+export function downloadDataQualityReport(): Promise<Blob> {
+  return download({ url: '/data/reports/data-quality', method: 'get' })
 }

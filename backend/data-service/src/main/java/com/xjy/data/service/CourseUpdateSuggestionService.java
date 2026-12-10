@@ -49,7 +49,7 @@ public class CourseUpdateSuggestionService {
         String prefix = "ADJ-" + LocalDate.now(clock).format(DATE_FORMAT) + "-";
         SuggestionEntity entity = new SuggestionEntity();
         entity.setSuggestionCode(prefix + String.format("%03d",
-                suggestionMapper.countByCodePrefix(prefix) + 1));
+                suggestionMapper.maxCodeSuffix(prefix) + 1));
         entity.setSuggestionType(TYPE_COURSE_CONTENT);
         entity.setPriority(cmd.highPriority() ? PRIORITY_HIGH : PRIORITY_MEDIUM);
         entity.setDescription("课程内容更新（" + cmd.skillName() + "）：" + cmd.suggestionText());

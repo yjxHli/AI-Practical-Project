@@ -54,7 +54,7 @@ const CARDS: DashboardStatCards = {
 describe('StatCards', () => {
   it('AC-15~18 渲染 4 张指标卡：均为加载态/空态提供显式占位', async () => {
     const loading = mount(StatCards, { props: { loading: true } })
-    expect(loading.get('[data-testid="stat-cards-loading"]').exists()).toBe(true)
+    expect(loading.find('[data-testid="stat-cards-loading"]').exists()).toBe(true)
     expect(loading.find('[data-testid="stat-card-job-demand"]').exists()).toBe(false)
 
     const empty = mount(StatCards, { props: { cards: null, empty: true } })
@@ -64,10 +64,9 @@ describe('StatCards', () => {
   it('AC-15 岗位需求总量：去重职位数、同比“无法计算”、环比与按天微折线', () => {
     const wrapper = mount(StatCards, { props: { cards: CARDS } })
 
-    expect(wrapper.get('[data-testid="job-demand-total"]').text()).toBe('1200')
-    expect(wrapper.get('[data-testid="job-demand-scope"]').text()).toContain('去重职位数')
+    expect(wrapper.get('[data-testid="job-demand-total"]').text()).toBe('1,200')
     expect(wrapper.get('[data-testid="job-demand-yoy"]').text()).toBe('无法计算')
-    expect(wrapper.get('[data-testid="job-demand-pop"]').text()).toBe('5.0%')
+    expect(wrapper.get('[data-testid="job-demand-pop"]').text()).toBe('+5.0%')
 
     const points = wrapper.get('[data-testid="job-demand-trend"] polyline').attributes('points')
     expect(points?.split(' ')).toHaveLength(3)
@@ -78,26 +77,17 @@ describe('StatCards', () => {
 
     expect(wrapper.get('[data-testid="skill-heat-distinct"]').text()).toBe('42')
     expect(wrapper.get('[data-testid="skill-heat-new"]').text()).toBe('6')
-    expect(wrapper.get('[data-testid="skill-heat-shortage"]').text()).toBe('3')
+    expect(wrapper.get('[data-testid="skill-heat-shortage"]').text()).toBe('3 项')
     expect(wrapper.findAll('[data-testid="skill-heat-bar"]')).toHaveLength(3)
   })
 
-  it('AC-17/AC-72 AI 协同岗位结构：两子类占比之和=总占比，展示 PP，无进度条与绝对数', () => {
+  it('AC-17/AC-72 AI 协同岗位结构：总占比、同比 PP 与岗位绝对数（对齐原型进度条）', () => {
     const wrapper = mount(StatCards, { props: { cards: CARDS } })
 
-    const total = wrapper.get('[data-testid="ai-collab-total"]').text()
-    const subtypes = wrapper.findAll('[data-testid="ai-collab-subtype"]')
-    expect(total).toBe('12.5%')
-    expect(subtypes).toHaveLength(2)
-    expect(subtypes[0].text()).toContain('AI 应用开发')
-    expect(subtypes[0].text()).toContain('8.0%')
-    expect(subtypes[1].text()).toContain('AI 辅助测试·运维')
-    expect(subtypes[1].text()).toContain('4.5%')
-    expect(parseFloat(total)).toBe(parseFloat('8.0') + parseFloat('4.5'))
-    expect(wrapper.get('[data-testid="ai-collab-yoy"]').text()).toBe('+2.0 PP')
-
-    expect(wrapper.find('[data-testid="ai-collab-progress"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="ai-collab-absolute-count"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="ai-collab-total"]').text()).toBe('12.5%')
+    expect(wrapper.get('[data-testid="ai-collab-yoy"]').text()).toBe('2.0pp')
+    // 1200 × 12.5% = 150 个岗位
+    expect(wrapper.get('[data-testid="ai-collab-jobs"]').text()).toContain('150 个岗位')
   })
 
   it('AC-18 数据覆盖企业：企业数/本季新增/覆盖城市/目标覆盖率；基准缺失显式提示', () => {
@@ -126,6 +116,7 @@ describe('StatCards', () => {
     })
     expect(missing.get('[data-testid="ai-collab-total"]').text()).toBe('无法计算')
     expect(missing.get('[data-testid="ai-collab-yoy"]').text()).toBe('无法计算')
+    expect(missing.get('[data-testid="ai-collab-jobs"]').text()).toBe('—')
     expect(missing.get('[data-testid="coverage-percent"]').text()).toBe('基准缺失')
   })
 

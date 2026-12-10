@@ -7,14 +7,15 @@ import { useAuthStore } from '../stores/auth'
  * Implements: spec.md#REQ-63、AC-74；plan.md#3.1 路由表可见角色与 /admin 功能区权限点。
  */
 
-/** 六类角色显示名（与后端 RoleCode.displayName 一致）。 */
+/** 七类角色显示名（与后端 RoleCode.displayName 一致，含超级管理员）。 */
 export const ROLES = {
   SYS_ADMIN: '系统管理员',
   SEC_ADMIN: '安全管理员',
   AUDITOR: '审计员',
   MAJOR_LEADER: '专业负责人',
   TEACHER: '教师',
-  DATA_ANALYST: '数据分析员'
+  DATA_ANALYST: '数据分析员',
+  SUPER_ADMIN: '超级管理员'
 } as const
 
 export interface PermissionSource {
@@ -30,6 +31,9 @@ const ROUTE_ROLES: Record<string, readonly string[]> = {
   '/analysis': ALL_ROLES,
   '/import': [ROLES.SYS_ADMIN, ROLES.DATA_ANALYST],
   '/data-quality': [ROLES.DATA_ANALYST],
+  '/collect': [ROLES.SYS_ADMIN, ROLES.DATA_ANALYST],
+  '/params': [ROLES.SYS_ADMIN],
+  '/review': [ROLES.SYS_ADMIN, ROLES.SEC_ADMIN],
   '/admin': [ROLES.SYS_ADMIN, ROLES.SEC_ADMIN, ROLES.AUDITOR, ROLES.DATA_ANALYST],
   '/courses': [ROLES.SYS_ADMIN, ROLES.TEACHER, ROLES.DATA_ANALYST],
   '/suggestions': ALL_ROLES,
@@ -38,6 +42,10 @@ const ROUTE_ROLES: Record<string, readonly string[]> = {
 
 /** 路由是否对当前角色可见；未列入规则的路径交由路由兜底处理。 */
 export function canAccessRoute(path: string, source: PermissionSource): boolean {
+  // 超级管理员可查看全部页面与功能（2026-12-04 用户裁决）。
+  if (source.role === ROLES.SUPER_ADMIN) {
+    return true
+  }
   const allowedRoles = ROUTE_ROLES[path]
   if (!allowedRoles) {
     return true

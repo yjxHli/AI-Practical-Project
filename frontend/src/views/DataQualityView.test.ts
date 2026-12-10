@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   correctJobFamily,
   deleteDataRecord,
+  fetchCleanRules,
+  fetchQualityIssues,
+  fetchQualityLedger,
+  fetchQualityOverview,
   fetchRecordTraceability,
   updateDataRecord,
   updateDuplicateFlag
@@ -23,7 +27,12 @@ vi.mock('../api/dataQuality', async (importOriginal) => {
     updateDataRecord: vi.fn(),
     deleteDataRecord: vi.fn(),
     updateDuplicateFlag: vi.fn(),
-    correctJobFamily: vi.fn()
+    correctJobFamily: vi.fn(),
+    fetchQualityOverview: vi.fn(),
+    fetchQualityIssues: vi.fn(),
+    fetchCleanRules: vi.fn(),
+    updateCleanRule: vi.fn(),
+    fetchQualityLedger: vi.fn()
   }
 })
 
@@ -32,6 +41,10 @@ const updateMock = vi.mocked(updateDataRecord)
 const deleteMock = vi.mocked(deleteDataRecord)
 const duplicateMock = vi.mocked(updateDuplicateFlag)
 const familyMock = vi.mocked(correctJobFamily)
+const overviewMock = vi.mocked(fetchQualityOverview)
+const issuesMock = vi.mocked(fetchQualityIssues)
+const rulesMock = vi.mocked(fetchCleanRules)
+const ledgerMock = vi.mocked(fetchQualityLedger)
 
 const TRACE = {
   recordId: 9,
@@ -42,6 +55,24 @@ const TRACE = {
 
 async function mountView() {
   traceMock.mockResolvedValue(TRACE)
+  overviewMock.mockResolvedValue({
+    pendingCount: 18, duplicateCount: 7, missingCount: 6, unmatchedCount: 5,
+    ruleTotal: 12, ruleEnabled: 9, ruleDisabled: 3,
+    weeklyHandledCount: 46, traceRatePercent: 100
+  })
+  issuesMock.mockResolvedValue([
+    {
+      id: 9, jobName: '大模型应用开发工程师', companyName: '苏州智算科技',
+      sourceChannel: '智联招聘', publishDate: '2026-09-12', issueType: 'DUPLICATE'
+    }
+  ])
+  rulesMock.mockResolvedValue([
+    {
+      ruleCode: 'DEDUP_FINGERPRINT', ruleName: '按职位指纹去重', enabled: true,
+      params: null, updatedBy: null, updatedAt: null
+    }
+  ])
+  ledgerMock.mockResolvedValue({ records: [] })
   const wrapper = mount(DataQualityView)
   await flushPromises()
   return wrapper
@@ -68,6 +99,17 @@ async function fillEditForm(wrapper: Awaited<ReturnType<typeof mountView>>) {
 describe('DataQualityView 数据质量管理', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('AC-59 概览与问题清单展示待处理/重复/清洗规则/本周处置', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.get('[data-testid="quality-pending"]').text()).toBe('18')
+    expect(wrapper.get('[data-testid="quality-breakdown"]').text()).toContain('重复 7 · 缺失 6 · 未匹配 5')
+    expect(wrapper.get('[data-testid="quality-duplicate"]').text()).toBe('7')
+    expect(wrapper.get('[data-testid="quality-rules"]').text()).toBe('12')
+    expect(wrapper.findAll('[data-testid="quality-issue-row"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="quality-issue-list"]').text()).toContain('大模型应用开发工程师')
   })
 
   it('AC-59 按记录 ID 定位并展示溯源信息（缺失字段显示“未提供”）', async () => {
@@ -134,7 +176,7 @@ describe('DataQualityView 数据质量管理', () => {
     expect(duplicateMock).toHaveBeenLastCalledWith(9, false)
   })
 
-  it('AC-13 岗位族人工校正：提交固定三类岗位族并提示审计留痕', async () => {
+  it('AC-13 岗位族人工校正：提交固定四类岗位族并提示审计留痕', async () => {
     familyMock.mockResolvedValue(undefined)
     const wrapper = await mountView()
     await locate(wrapper)

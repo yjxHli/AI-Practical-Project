@@ -40,7 +40,7 @@ async function login(page: Page): Promise<void> {
   await page.goto('/login')
   await page.getByTestId('account').fill(ACCOUNT as string)
   await page.getByTestId('password').fill(PASSWORD as string)
-  await page.getByRole('button', { name: '登录' }).click()
+  await page.locator('form button[type="submit"]').click()
   await page.waitForURL((url) => !url.pathname.startsWith('/login'))
 }
 
@@ -48,16 +48,15 @@ test.beforeEach(async ({ page }) => {
   await login(page)
 })
 
-test('M2-01 完整五步流程：上传→映射确认→行业确认→自动校验入库→分析中→结果面板（AC-04/05/06/07/55/80）', async ({ page }) => {
-  test.slow()
-  await page.goto('/import')
-  await expect(page.getByTestId('flow-step-1')).toContainText('上传')
+/** 当前导入交互为“选择文件仅本地解析，下一步才分片上传”，统一封装以保证用例与 UI 一致。 */
+async function chooseAndStartUpload(page: Page, file: string): Promise<void> {
+  await page.getByTestId('file-input').setInputFiles(file)
+  await expect(page.getByTestId('file-parse-info')).toBeVisible()
+  await page.getByTestId('to-mapping').click()
+}
 
-  await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
-  await expect(page.getByTestId('upload-progress')).toContainText('100%')
-  await expect(page.getByTestId('step-mapping')).toBeVisible()
-  await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
-
+/** 补齐企业行业 → 保存映射 → 手动开始数据校验，并等待校验完成。 */
+async function confirmMappingAndValidate(page: Page): Promise<void> {
   const industryInputs = page.locator('[data-testid^="industry-input-"]')
   for (let i = 0; i < (await industryInputs.count()); i += 1) {
     const input = industryInputs.nth(i)
@@ -66,22 +65,37 @@ test('M2-01 完整五步流程：上传→映射确认→行业确认→自动�
     }
   }
   await page.getByTestId('save-mapping').click()
+  await page.getByTestId('start-validation').click()
   await expect(page.getByTestId('step-validate')).toBeVisible()
-  await expect(page.getByTestId('step-validate')).toContainText(/校验入库/)
+  await expect(page.getByTestId('step-validate')).toContainText('数据校验已完成')
+}
+
+test('M2-01 完整五步流程：上传→映射确认→行业确认→自动校验入库→分析中→结果面板（AC-04/05/06/07/55/80）', async ({ page }) => {
+  test.slow()
+  await page.goto('/import')
+  await expect(page.getByTestId('flow-step-1')).toContainText('上传')
+
+  await chooseAndStartUpload(page, SAMPLE_FILE)
+  await expect(page.getByTestId('step-mapping')).toBeVisible()
+  await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
+
+  await confirmMappingAndValidate(page)
   await expect(page.locator('[data-testid^="status-"]').first()).toContainText(/分析中|已完成/, {
     timeout: 120_000
   })
 
-  await page.getByTestId('to-analysis').click()
-  await page.getByTestId('to-result').click()
+  // 结果面板位于校验步骤内，先断言批次口径与统计，再进入分析步骤。
   await expect(page.getByTestId('result-scope')).toContainText('本次导入批次')
-  await expect(page.getByTestId('stat-total')).toContainText('总记录数')
+  await expect(page.getByTestId('stat-total')).toHaveText(/^\d+$/)
+
+  await page.getByTestId('to-analysis').click()
+  await expect(page.getByTestId('step-analysis')).toBeVisible()
 })
 
 test('M2-02 标准 15 字段字典映射与置信度/来源展示（AC-77/AC-78）', async ({ page }) => {
   test.slow()
   await page.goto('/import')
-  await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
+  await chooseAndStartUpload(page, SAMPLE_FILE)
   await expect(page.getByTestId('step-mapping')).toBeVisible()
   await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
 
@@ -89,29 +103,21 @@ test('M2-02 标准 15 字段字典映射与置信度/来源展示（AC-77/AC-78�
   const optionTexts = await targetSelect.locator('option').allInnerTexts()
   expect(optionTexts).toContain('公司名称')
   expect(optionTexts).toContain('岗位名称')
-  expect(optionTexts).toContain('工作地点')
+  expect(optionTexts).toContain('工作城市')
   expect(optionTexts).toContain('发布日期')
   await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
 })
 
-test('M2-03 技能要求缺失时由 AI 从岗位描述抽取：打标完成后归一化完整度不再是“标注进行中”（AC-80/AC-56/INV-09）', async ({ page }) => {
+test('M2-03 异步打标完成后归一化完整度不再是“标注进行中”（AC-80/AC-56/INV-09）', async ({ page }) => {
   test.slow()
   await page.goto('/import')
-  await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
+  await chooseAndStartUpload(page, SAMPLE_FILE)
   await expect(page.getByTestId('step-mapping')).toBeVisible()
   await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
-  const industryInputs = page.locator('[data-testid^="industry-input-"]')
-  for (let i = 0; i < (await industryInputs.count()); i += 1) {
-    const input = industryInputs.nth(i)
-    if (!(await input.inputValue())) {
-      await input.fill('互联网')
-    }
-  }
-  await page.getByTestId('save-mapping').click()
-  await expect(page.getByTestId('step-validate')).toBeVisible()
+  await confirmMappingAndValidate(page)
 
-  // 打标为异步任务且任务列表不自动刷新：主动触发查询直至状态“已完成”，再进入结果页，
-  // 确保断言的是打标完成后的归一化完整度，而非导航时缓存的“标注进行中”占位（AC-80/INV-09）。
+  // 打标为异步任务且任务列表不自动刷新：主动触发查询直至状态“已完成”，
+  // 再断言校验步骤内的结果面板，确保断言的是打标完成后的归一化完整度（AC-80/INV-09）。
   await expect
     .poll(
       async () => {
@@ -122,40 +128,28 @@ test('M2-03 技能要求缺失时由 AI 从岗位描述抽取：打标完成后�
     )
     .toBe('已完成')
 
-  await page.getByTestId('to-analysis').click()
-  await page.getByTestId('to-result').click()
-
+  // 结果面板在打标完成后自动刷新，无需手动分页。
   await expect(page.getByTestId('quality-tag-normalization')).not.toContainText('标注进行中')
+
+  await page.getByTestId('to-analysis').click()
+  await expect(page.getByTestId('step-analysis')).toBeVisible()
 })
 
 test('M2-04 判重：重复批次标记重复且不计入有效记录统计（AC-06/INV-01）', async ({ page }) => {
   test.slow()
   await page.goto('/import')
 
-  await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
+  await chooseAndStartUpload(page, SAMPLE_FILE)
   await expect(page.getByTestId('step-mapping')).toBeVisible()
   await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
-  const industryInputs = page.locator('[data-testid^="industry-input-"]')
-  for (let i = 0; i < (await industryInputs.count()); i += 1) {
-    const input = industryInputs.nth(i)
-    if (!(await input.inputValue())) {
-      await input.fill('互联网')
-    }
-  }
-  await page.getByTestId('save-mapping').click()
-  await expect(page.getByTestId('step-validate')).toBeVisible()
-
-  await page.getByTestId('to-analysis').click()
-  await page.getByTestId('to-result').click()
+  await confirmMappingAndValidate(page)
   await expect(page.getByTestId('stat-duplicate')).toContainText('0')
 
   await page.goto('/import')
-  await page.getByTestId('file-input').setInputFiles(DUPLICATE_FILE)
+  await chooseAndStartUpload(page, DUPLICATE_FILE)
   await expect(page.getByTestId('step-mapping')).toBeVisible()
   await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
-  await page.getByTestId('save-mapping').click()
-  await page.getByTestId('to-analysis').click()
-  await page.getByTestId('to-result').click()
+  await confirmMappingAndValidate(page)
 
   const duplicateText = await page.getByTestId('stat-duplicate').innerText()
   expect(Number(duplicateText.replace(/\D/g, ''))).toBeGreaterThan(0)
@@ -175,7 +169,7 @@ test('M2-05 超限拒绝：后端 413 显式提示超限文案（AC-86）', asyn
     })
   )
   await page.goto('/import')
-  await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
+  await chooseAndStartUpload(page, SAMPLE_FILE)
   await expect(page.getByTestId('upload-error')).toContainText('3GB')
 })
 
@@ -192,17 +186,17 @@ test('M2-06 断点续传：分片中断后保留进度并可继续上传（AC-86
   })
 
   await page.goto('/import')
-  await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
+  await chooseAndStartUpload(page, SAMPLE_FILE)
   await expect(page.getByTestId('resume-upload')).toBeVisible({ timeout: 60_000 })
 
   await page.unroute('**/api/v1/imports/upload/chunk')
   await page.getByTestId('resume-upload').click()
-  await expect(page.getByTestId('upload-progress')).toContainText('100%', { timeout: 120_000 })
+  await expect(page.getByTestId('step-mapping')).toBeVisible({ timeout: 120_000 })
 })
 
 test('M2-07 放弃匹配：终止导入且不产生部分入库（AC-05/INV-08）', async ({ page }) => {
   await page.goto('/import')
-  await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
+  await chooseAndStartUpload(page, SAMPLE_FILE)
   await expect(page.getByTestId('step-mapping')).toBeVisible()
   await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
 

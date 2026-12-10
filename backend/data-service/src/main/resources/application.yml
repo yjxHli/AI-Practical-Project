@@ -12,7 +12,7 @@ spring:
   datasource:
     url: ${DATA_DB_URL:jdbc:mysql://localhost:3306/data_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
     username: ${DATA_DB_USERNAME:root}
-    password: ${DATA_DB_PASSWORD:root}
+    password: ${DATA_DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
   elasticsearch:
     uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
@@ -21,6 +21,7 @@ spring:
 
 import:
   max-file-size: 3GB
+  large-file-threshold: 50MB
   batch-size: 500MB
   pending-timeout: 30m
   serial-lock-ttl: 30m
@@ -36,7 +37,7 @@ file:
 xxl:
   job:
     admin:
-      addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://localhost:8080/xxl-job-admin}
+      addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://localhost:8090/xxl-job-admin}
     access-token: ${XXL_JOB_ACCESS_TOKEN:}
     executor:
       appname: data-service

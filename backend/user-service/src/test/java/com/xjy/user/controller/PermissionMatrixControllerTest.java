@@ -23,12 +23,12 @@ class PermissionMatrixControllerTest {
             .build();
 
     @Test
-    @DisplayName("AC-75 返回 17 项权限点 × 六类角色授权勾选视图（只读）")
-    void ac75_returnsSeventeenPointsBySixRoles() throws Exception {
+    @DisplayName("AC-75 返回 17 项权限点 × 七类角色授权勾选视图（只读）")
+    void ac75_returnsSeventeenPointsBySevenRoles() throws Exception {
         mockMvc.perform(get("/api/v1/admin/permission-matrix"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("0"))
-                .andExpect(jsonPath("$.data.roles.length()").value(6))
+                .andExpect(jsonPath("$.data.roles.length()").value(7))
                 .andExpect(jsonPath("$.data.roles[0].code").value("SYS_ADMIN"))
                 .andExpect(jsonPath("$.data.roles[0].name").value("系统管理员"))
                 .andExpect(jsonPath("$.data.roles[4].code").value("TEACHER"))

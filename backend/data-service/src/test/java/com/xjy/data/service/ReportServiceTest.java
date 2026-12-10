@@ -1,10 +1,13 @@
 package com.xjy.data.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xjy.data.mapper.ReportMapper;
 import com.xjy.data.model.PageVO;
 import com.xjy.data.model.ReportCmd;
 import com.xjy.data.model.ReportEntity;
 import com.xjy.data.model.ReportVO;
+import com.xjy.data.model.WindowVO;
+import com.xjy.data.model.WindowVO.ReviewStageVO;
 import com.xjy.web.ApiException;
 import com.xjy.web.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,9 +27,12 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +45,7 @@ import static org.mockito.Mockito.when;
 class ReportServiceTest {
 
     private ReportMapper reportMapper;
+    private AdjustmentWindowService adjustmentWindowService;
     private ReportService service;
 
     @TempDir
@@ -47,7 +54,10 @@ class ReportServiceTest {
     @BeforeEach
     void setUp() {
         reportMapper = mock(ReportMapper.class);
-        service = new ReportService(reportMapper, new ReportFileStorage(tempDir.toString()));
+        adjustmentWindowService = mock(AdjustmentWindowService.class);
+        when(adjustmentWindowService.window()).thenReturn(completedWindow());
+        service = new ReportService(reportMapper, new ReportFileStorage(tempDir.toString()),
+                adjustmentWindowService, new ObjectMapper());
     }
 
     @Test
@@ -76,6 +86,8 @@ class ReportServiceTest {
         assertThat(saved.getObjectKey())
                 .isEqualTo("reports/" + vo.reportCode() + "/" + vo.reportCode() + ".txt");
         assertThat(saved.getFileSize()).isPositive();
+        assertThat(saved.getReviewProgressJson())
+                .contains("院内初审", "已通过", "校领导审阅", "进行中");
 
         Path generated = tempDir.resolve(saved.getObjectKey());
         assertThat(generated).exists();
@@ -105,6 +117,42 @@ class ReportServiceTest {
         assertThat(stored).exists();
         assertThat(Files.readAllBytes(stored)).isEqualTo(content);
         assertThat(captor.getValue().getObjectKey()).endsWith("季度报告.xlsx");
+        assertThat(captor.getValue().getReviewProgressJson())
+                .contains("院内初审", "进行中");
+    }
+
+    @Test
+    @DisplayName("REQ-26 年度/建议类报告：调整窗口评审未完成时显式 409，不生成报告")
+    void req26_annualReportRequiresAdjustmentReviewCompleted() {
+        when(adjustmentWindowService.window()).thenReturn(incompleteWindow());
+
+        assertThatThrownBy(() -> service.create(new ReportCmd("年度报告", "PDF", "BRIEFING",
+                null, "2026年度", 8, "TEMPLATE", "ANNUAL", 2026, null, null)))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.CONFLICT);
+        verify(reportMapper, never()).insert(any());
+    }
+
+    private static WindowVO completedWindow() {
+        return new WindowVO("2026年度专业调整窗口", "2026-09-01", "2026-12-31", "评审完成",
+                List.of(
+                        new ReviewStageVO(1, "系初审", "已通过", "2026-12-08 14:40:15",
+                                "张主任", 0, null, "6"),
+                        new ReviewStageVO(2, "课程委员会", "已通过", "2026-12-08 14:40:17",
+                                "李教授", 0, null, "6"),
+                        new ReviewStageVO(3, "院学术委员会", "已通过", "2026-12-08 14:40:21",
+                                "王院长", 0, null, "6"),
+                        new ReviewStageVO(4, "校长办公会", "已通过", "2026-12-08 14:40:23",
+                                "校长办公室", 0, null, "6")));
+    }
+
+    private static WindowVO incompleteWindow() {
+        return new WindowVO("2026年度专业调整窗口", "2026-09-01", "2026-12-31", "系初审",
+                List.of(new ReviewStageVO(1, "系初审", "进行中", null, "张主任", 0, null, null),
+                        new ReviewStageVO(2, "课程委员会", "待评审", null, "李教授", 0, null, null),
+                        new ReviewStageVO(3, "院学术委员会", "待评审", null, "王院长", 0, null, null),
+                        new ReviewStageVO(4, "校长办公会", "待评审", null, "校长办公室", 0, null, null)));
     }
 
     @Test
@@ -142,6 +190,43 @@ class ReportServiceTest {
                 .extracting(ex -> ((ApiException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.PARAM_INVALID);
         verify(reportMapper, never()).insert(any());
+    }
+
+    @Test
+    @DisplayName("REQ-47 报告编制多选建议：去重后逐条写入关联表")
+    void linkSuggestions_deduplicated() {
+        when(reportMapper.countByCodePrefix(anyString())).thenReturn(0L);
+        when(reportMapper.insert(any())).thenAnswer(invocation -> {
+            ReportEntity entity = invocation.getArgument(0);
+            entity.setId(88L);
+            return 1;
+        });
+        when(reportMapper.insertSuggestionLink(anyLong(), anyLong())).thenReturn(1);
+
+        service.create(new ReportCmd("年度报告", "PDF", "BRIEFING", null, "2026年度", 8,
+                "TEMPLATE", "ANNUAL", 2026, null, null, List.of(3L, 3L, 5L)));
+
+        verify(reportMapper).insertSuggestionLink(88L, 3L);
+        verify(reportMapper).insertSuggestionLink(88L, 5L);
+        verify(reportMapper, times(2)).insertSuggestionLink(eq(88L), anyLong());
+    }
+
+    @Test
+    @DisplayName("REQ-47 关联建议不存在：显式 400")
+    void linkSuggestions_missingSuggestionRejected() {
+        when(reportMapper.countByCodePrefix(anyString())).thenReturn(0L);
+        when(reportMapper.insert(any())).thenAnswer(invocation -> {
+            ReportEntity entity = invocation.getArgument(0);
+            entity.setId(88L);
+            return 1;
+        });
+        when(reportMapper.insertSuggestionLink(88L, 5L)).thenReturn(0);
+
+        assertThatThrownBy(() -> service.create(new ReportCmd("年度报告", "PDF", "BRIEFING",
+                null, "2026年度", 8, "TEMPLATE", "ANNUAL", 2026, null, null, List.of(5L))))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.PARAM_INVALID);
     }
 
     @Test

@@ -43,7 +43,7 @@ class SuggestionListControllerTest {
     @Test
     @DisplayName("AC-47 GET 清单返回统计卡与条目")
     void ac47_listReturnsStatsAndItems() throws Exception {
-        when(service.list(null, null)).thenReturn(new SuggestionListVO(
+        when(service.list(null, null, null)).thenReturn(new SuggestionListVO(
                 new SuggestionStats(3, 1, 1, 1, 2, 1, 0, 0, 1),
                 List.of(new SuggestionItemVO(1L, "ADJ-20261130-001", "知识技能点", "高", "新增技能点",
                         List.of("Java"), "依据", null, "待确认", "软件学院", "2025级",
@@ -67,7 +67,7 @@ class SuggestionListControllerTest {
     @Test
     @DisplayName("AC-47 类型/状态筛选参数下传")
     void ac47_filterParamsForwarded() throws Exception {
-        when(service.list("DIRECTION", "PENDING")).thenReturn(new SuggestionListVO(
+        when(service.list("DIRECTION", "PENDING", null)).thenReturn(new SuggestionListVO(
                 new SuggestionStats(1, 1, 0, 0, 0, 0, 1, 0, 0), List.of()));
 
         mockMvc.perform(get("/api/v1/suggestions")
@@ -78,9 +78,20 @@ class SuggestionListControllerTest {
     }
 
     @Test
+    @DisplayName("REQ-47 关联报告筛选参数下传")
+    void reportIdParamForwarded() throws Exception {
+        when(service.list(null, null, 9L)).thenReturn(new SuggestionListVO(
+                new SuggestionStats(3, 1, 1, 1, 0, 0, 1, 0, 1), List.of()));
+
+        mockMvc.perform(get("/api/v1/suggestions").param("reportId", "9"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(0));
+    }
+
+    @Test
     @DisplayName("AC-47 非法筛选参数：400")
     void ac47_invalidFilterIs400() throws Exception {
-        when(service.list(any(), any())).thenThrow(
+        when(service.list(any(), any(), any())).thenThrow(
                 new ApiException(ErrorCode.PARAM_INVALID, "建议类型不支持: OTHER"));
 
         mockMvc.perform(get("/api/v1/suggestions").param("type", "OTHER"))

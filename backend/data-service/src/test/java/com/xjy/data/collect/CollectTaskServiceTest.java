@@ -1,6 +1,7 @@
 package com.xjy.data.collect;
 
 import com.xjy.data.mapper.CollectTaskMapper;
+import com.xjy.data.mapper.DataQualityCardMapper;
 import com.xjy.data.model.CollectExecutionVO;
 import com.xjy.data.model.CollectTask;
 import com.xjy.data.model.CollectTaskCommand;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -32,11 +34,13 @@ import static org.mockito.Mockito.when;
 class CollectTaskServiceTest {
 
     private final CollectTaskMapper collectTaskMapper = mock(CollectTaskMapper.class);
+    private final DataQualityCardMapper dataQualityCardMapper = mock(DataQualityCardMapper.class);
     private CollectTaskService service;
 
     @BeforeEach
     void setUp() {
-        service = new CollectTaskService(collectTaskMapper);
+        service = new CollectTaskService(collectTaskMapper, dataQualityCardMapper,
+                Clock.systemUTC());
     }
 
     private static CollectTaskCommand command(String sourceType, String frequency, String targetUrl) {

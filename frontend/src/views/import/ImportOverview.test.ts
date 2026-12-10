@@ -111,20 +111,26 @@ describe('ImportOverview', () => {
     expect(text).toContain('合法公开渠道')
   })
 
-  it('AC-82 查看字段映射说明入口：点击后展示三识别率与高风险字段人工确认提示', async () => {
+  it('AC-82 字段识别说明常驻展示，字段映射说明入口改为弹窗展示全部规范与字段字典', async () => {
     const wrapper = await mountPanel()
 
-    expect(wrapper.find('[data-testid="recognition-section"]').exists()).toBe(false)
-
-    await wrapper.get('[data-testid="show-field-recognition"]').trigger('click')
-    await flushPromises()
-
+    // 识别率随页面加载即展示（真实接口），无需点击。
     expect(fetchFieldRecognitionMock).toHaveBeenCalled()
     expect(wrapper.get('[data-testid="recognition-job-name"]').text()).toContain('100')
     expect(wrapper.get('[data-testid="recognition-skill"]').text()).toContain('60')
     expect(wrapper.get('[data-testid="recognition-city"]').text()).toContain('90')
     expect(wrapper.get('[data-testid="high-risk-0"]').text()).toContain('技能实体抽取')
     expect(wrapper.get('[data-testid="high-risk-0"]').text()).toContain('人工确认')
+
+    // 弹窗默认关闭，点击后展示全部规范与字段字典。
+    const modal = () => wrapper.get('[data-testid="field-mapping-modal"]').element as HTMLElement
+    expect(modal().style.display).toBe('none')
+    await wrapper.get('[data-testid="show-field-recognition"]').trigger('click')
+    expect(modal().style.display).not.toBe('none')
+    const rules = wrapper.get('[data-testid="field-mapping-rules"]').text()
+    expect(rules).toContain('文件格式与编码')
+    expect(rules).toContain('数据合规')
+    expect(wrapper.get('[data-testid="field-mapping-modal"]').text()).toContain('companyName')
   })
 
   it('T107 五步流程指示器：上传文件→字段映射→数据校验→自动分析→完成，当前步骤高亮', async () => {

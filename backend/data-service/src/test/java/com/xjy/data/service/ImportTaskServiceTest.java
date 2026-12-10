@@ -3,6 +3,7 @@ package com.xjy.data.service;
 import com.alibaba.excel.EasyExcel;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xjy.data.config.ImportProperties;
 import com.xjy.data.mapper.ImportTaskMapper;
 import com.xjy.data.model.CompanyIndustryCandidateVO;
 import com.xjy.data.model.ImportTaskEntity;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.springframework.util.unit.DataSize;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -45,6 +47,7 @@ class ImportTaskServiceTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private ImportTaskMapper mapper;
+    private ImportProperties properties;
     private ImportTaskService service;
 
     @BeforeEach
@@ -59,7 +62,8 @@ class ImportTaskServiceTest {
         });
         when(mapper.insertTempRecords(anyList())).thenReturn(0);
         Clock clock = Clock.fixed(Instant.parse("2026-11-27T02:00:00Z"), ZoneId.of("Asia/Shanghai"));
-        service = new ImportTaskService(mapper, new ImportFileParser(), clock);
+        properties = new ImportProperties();
+        service = new ImportTaskService(mapper, new ImportFileParser(), properties, clock);
     }
 
     @Test
@@ -236,6 +240,28 @@ class ImportTaskServiceTest {
         assertThat(task.companyIndustries()).containsExactly(
                 new CompanyIndustryCandidateVO("微步在线", "软件和信息技术服务业", false),
                 new CompanyIndustryCandidateVO("游卡", null, true));
+    }
+
+    @Test
+    @DisplayName("AC-87 超过分批阈值：只落任务不解析，等待后台分批写入临时表")
+    void ac87_largeFile_createsTaskWithoutParsing() throws Exception {
+        properties.setLargeFileThreshold(DataSize.ofBytes(1));
+        Path file = writeUtf8("big.csv", """
+                公司名称,岗位名称,工作地点,发布日期
+                微步在线,Java开发工程师,南京,2026-11-01
+                """);
+
+        ImportTaskVO task = service.createFromUpload(file, "big.csv", Files.size(file));
+
+        assertThat(task.status()).isEqualTo("PENDING");
+        assertThat(task.totalRecords()).isZero();
+        assertThat(task.companyIndustries()).isEmpty();
+        ArgumentCaptor<ImportTaskEntity> captured = ArgumentCaptor.forClass(ImportTaskEntity.class);
+        verify(mapper).insert(captured.capture());
+        assertThat(captured.getValue().getBatchStatus()).isEqualTo("PENDING");
+        assertThat(captured.getValue().getTotalRecords()).isZero();
+        verify(mapper, never()).insertTempRecords(anyList());
+        verify(mapper, never()).findIndustries(anyList());
     }
 
     private Path writeUtf8(String fileName, String content) throws IOException {

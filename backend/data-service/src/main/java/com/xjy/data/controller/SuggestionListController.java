@@ -24,7 +24,8 @@ public class SuggestionListController {
 
     @GetMapping
     public Result<SuggestionListVO> list(@RequestParam(required = false) String type,
-                                         @RequestParam(required = false) String status) {
-        return Result.success(suggestionListService.list(type, status));
+                                         @RequestParam(required = false) String status,
+                                         @RequestParam(required = false) Long reportId) {
+        return Result.success(suggestionListService.list(type, status, reportId));
     }
 }

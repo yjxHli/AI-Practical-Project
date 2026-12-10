@@ -2,6 +2,7 @@ package com.xjy.data.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xjy.data.config.ImportProperties;
 import com.xjy.data.mapper.ImportTaskMapper;
 import com.xjy.data.model.ImportTaskEntity;
 import com.xjy.data.model.ImportTaskVO;
@@ -58,7 +59,7 @@ class ImportSamplesIntegrationTest {
         });
         when(mapper.insertTempRecords(anyList())).thenReturn(0);
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T02:00:00Z"), ZoneId.of("Asia/Shanghai"));
-        service = new ImportTaskService(mapper, new ImportFileParser(), clock);
+        service = new ImportTaskService(mapper, new ImportFileParser(), new ImportProperties(), clock);
     }
 
     @ParameterizedTest(name = "{0} 表：导入来源={1}，核心字段可解析")

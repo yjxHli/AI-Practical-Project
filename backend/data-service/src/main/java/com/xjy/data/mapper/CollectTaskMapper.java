@@ -48,6 +48,18 @@ public interface CollectTaskMapper {
     @Delete("DELETE FROM collect_task WHERE id = #{id}")
     int deleteById(@Param("id") long id);
 
+    /** 启用中的采集任务数（enabled=1）。Implements: spec.md#REQ-75、AC-93。 */
+    @Select("SELECT COUNT(*) FROM collect_task WHERE enabled = 1")
+    long countEnabled();
+
+    /**
+     * 今日采集执行记录数：执行记录并入 import_task（collect_task_id 非空），
+     * 统计创建时间在当天 00:00 起的执行任务。Implements: spec.md#REQ-75、AC-93；db-design.md#INDEX-38。
+     */
+    @Select("SELECT COUNT(*) FROM import_task WHERE collect_task_id IS NOT NULL"
+            + " AND created_at >= #{startOfDay}")
+    long countExecutionsSince(@Param("startOfDay") LocalDateTime startOfDay);
+
     /** 执行记录（采集执行并入 import_task），按执行时间倒序。 */
     @Select("SELECT task_code, collect_status, fetched_bytes, total_records, error_message, created_at"
             + " FROM import_task WHERE collect_task_id = #{collectTaskId} ORDER BY created_at DESC")

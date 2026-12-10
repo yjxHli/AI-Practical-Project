@@ -18,7 +18,21 @@ public record ImportAnalysisAiResult(
         String jobStandardizationDetail,
         String skillExtractionDetail,
         String heatAnalysisDetail,
-        String trendPredictionDetail) {
+        String trendPredictionDetail,
+        String modelVersion) {
+
+    /** 兼容未携带模型版本的旧调用方/测试；版本缺失时保持 null，不伪造。 */
+    public ImportAnalysisAiResult(String summary, List<String> emergingSkills,
+                                  List<MatchedSkillPoint> matchedSkillPoints,
+                                  Double confidencePct, Double confidenceBenchmarkGapPp,
+                                  List<SkillHeatChange> skillChanges,
+                                  String jobStandardizationDetail,
+                                  String skillExtractionDetail, String heatAnalysisDetail,
+                                  String trendPredictionDetail) {
+        this(summary, emergingSkills, matchedSkillPoints, confidencePct,
+                confidenceBenchmarkGapPp, skillChanges, jobStandardizationDetail,
+                skillExtractionDetail, heatAnalysisDetail, trendPredictionDetail, null);
+    }
 
     /** 岗位命中的课程已有技能点（名称必须与课程技能点快照一致）。 */
     public record MatchedSkillPoint(String pointName, String courseName, String evidence) {

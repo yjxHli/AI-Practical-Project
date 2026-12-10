@@ -10,5 +10,15 @@ filebeat.inputs:
 
 output.elasticsearch:
   hosts: ["http://elasticsearch:9200"]
+  index: "talent-app-%{+yyyy.MM.dd}"
+
+setup.template.name: "talent-app"
+setup.template.pattern: "talent-app-*"
+setup.template.json.enabled: true
+setup.template.json.path: "/usr/share/filebeat/index-template.json"
+setup.template.json.name: "talent-app"
+setup.ilm.enabled: true
+setup.ilm.policy_name: "talent-app-90d"
+setup.ilm.policy_file: "/usr/share/filebeat/ilm-policy.json"
 
 logging.level: info

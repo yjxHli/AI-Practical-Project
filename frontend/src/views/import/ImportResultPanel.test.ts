@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchImportResult, type ImportResult } from '../../api/imports'
 import ImportResultPanel from './ImportResultPanel.vue'
 
@@ -58,6 +58,12 @@ async function mountPanel(payload: ImportResult = result()) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // 结果面板在“标注进行中”时会轮询，统一用假定时器避免跨用例定时器泄漏。
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('ImportResultPanel', () => {
@@ -79,10 +85,10 @@ describe('ImportResultPanel', () => {
     expect(firstRow).toContain('Java开发工程师')
     expect(firstRow).toContain('南京')
     expect(firstRow).toContain('15-25K')
-    expect(firstRow).toContain('Java、Spring')
+    expect(firstRow).toContain('Java / Spring')
     expect(firstRow).toContain('通过')
 
-    expect(wrapper.get('[data-testid="job-row-1"]').text()).toContain('不通过')
+    expect(wrapper.get('[data-testid="job-row-1"]').text()).toContain('待复核')
   })
 
   it('AC-80 打标未完成：技能标签归一化完整度显式展示“标注进行中”，不展示数值（INV-09/UH-09）', async () => {
@@ -137,5 +143,50 @@ describe('ImportResultPanel', () => {
     expect(fetchImportResultMock).toHaveBeenLastCalledWith(7, 2, 10)
     expect(wrapper.get('[data-testid="job-row-0"]').text()).toContain('测试开发工程师')
     expect(wrapper.get('[data-testid="job-page-info"]').text()).toContain('2/3')
+  })
+
+  it('AC-80/INV-09 异步打标完成后自动刷新，无需手动翻页即可展示归一化数值', async () => {
+    vi.useFakeTimers()
+    fetchImportResultMock
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(
+        result({
+          quality: {
+            requiredFieldCompleteRate: 100,
+            duplicateJobCount: 0,
+            abnormalSalaryCount: 0,
+            tagNormalizationRate: 87.5
+          }
+        })
+      )
+
+    const wrapper = mount(ImportResultPanel, { props: { taskId: 7 } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="quality-tag-normalization"]').text()).toContain('标注进行中')
+
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+
+    expect(fetchImportResultMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid="quality-tag-normalization"]').text()).toContain('87.5%')
+    wrapper.unmount()
+  })
+
+  it('AC-80/INV-09 打标超时后显式提示手动刷新，不无限轮询', async () => {
+    vi.useFakeTimers()
+    fetchImportResultMock.mockResolvedValue(result())
+
+    const wrapper = mount(ImportResultPanel, { props: { taskId: 7 } })
+    await flushPromises()
+
+    await vi.advanceTimersByTimeAsync(183_000)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="result-refresh-hint"]').text()).toContain('请稍后手动刷新')
+    const callsAtTimeout = fetchImportResultMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(fetchImportResultMock.mock.calls.length).toBe(callsAtTimeout)
+    wrapper.unmount()
   })
 })

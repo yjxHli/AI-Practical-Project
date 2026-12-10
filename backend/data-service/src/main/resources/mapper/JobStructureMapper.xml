@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.xjy.data.mapper.JobStructureMapper">
@@ -11,10 +11,10 @@
     -->
     <sql id="jobDimensionFilters">
         <if test="criteria.region != null">
-            AND (province = #{criteria.region} OR work_city = #{criteria.region})
+            AND (FIND_IN_SET(province, #{criteria.regionValues}) > 0 OR FIND_IN_SET(work_city, #{criteria.regionValues}) > 0)
         </if>
         <if test="criteria.industry != null">
-            AND industry_category = #{criteria.industry}
+            AND FIND_IN_SET(industry_category, #{criteria.industryValues}) > 0
         </if>
         <if test="criteria.jobFamily != null">
             AND job_family = #{criteria.jobFamily}
@@ -23,10 +23,10 @@
 
     <sql id="joinedDimensionFilters">
         <if test="criteria.region != null">
-            AND (jr.province = #{criteria.region} OR jr.work_city = #{criteria.region})
+            AND (FIND_IN_SET(jr.province, #{criteria.regionValues}) > 0 OR FIND_IN_SET(jr.work_city, #{criteria.regionValues}) > 0)
         </if>
         <if test="criteria.industry != null">
-            AND jr.industry_category = #{criteria.industry}
+            AND FIND_IN_SET(jr.industry_category, #{criteria.industryValues}) > 0
         </if>
         <if test="criteria.jobFamily != null">
             AND jr.job_family = #{criteria.jobFamily}

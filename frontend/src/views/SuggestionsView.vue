@@ -4,14 +4,21 @@ import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import { fetchLatestPeriod } from '../api/dashboard'
 import { fetchCourseSystems, type CourseSystemVO } from '../api/courses'
+import { fetchReports, type ReportItem } from '../api/reports'
 import ExportActions from '../components/ExportActions.vue'
 import { exportSuggestions, type ExportFormat } from '../api/exports'
 import {
   fetchAdjustmentImpact,
   fetchAdjustmentWindow,
   fetchSuggestionEvidence,
+  restartAdjustmentWindow,
+  startAdjustmentWindow,
+  submitWindowReview,
   type AdjustmentImpact,
   type AdjustmentWindow,
+  type AdjustmentWindowStartCommand,
+  type ReviewAction,
+  type ReviewStage,
   type SuggestionEvidence,
   type SuggestionGenCommand,
   type SuggestionPeriodType,
@@ -70,6 +77,8 @@ const STATUS_OPTIONS = [
 
 const systems = ref<CourseSystemVO[]>([])
 const systemError = ref('')
+const reportOptions = ref<ReportItem[]>([])
+const reportFilterError = ref('')
 const selectedYear = ref('')
 const selectedVersion = ref('')
 
@@ -161,10 +170,24 @@ const evidenceError = ref('')
 const evidenceCache = reactive<Record<number, SuggestionEvidence>>({})
 const evidenceLoadingId = ref<number | null>(null)
 const expandedId = ref<number | null>(null)
-const visibleLimit = ref(4)
+/** 建议清单分页：每页 5 条（2026-12-08 用户裁决）。 */
+const PAGE_SIZE = 5
+const page = ref(1)
 
 const windowInfo = ref<AdjustmentWindow | null>(null)
 const windowError = ref('')
+
+const reviewTarget = ref<{ stageOrder: number; stageName: string; action: ReviewAction } | null>(null)
+const reviewOpinion = ref('')
+const reviewError = ref('')
+const reviewing = ref(false)
+const showRestartConfirm = ref(false)
+const restarting = ref(false)
+const restartError = ref('')
+const showStartReview = ref(false)
+const starting = ref(false)
+const startError = ref('')
+const startForm = reactive({ windowName: '', startDate: '', endDate: '' })
 
 const impact = ref<AdjustmentImpact | null>(null)
 const impactError = ref('')
@@ -174,7 +197,15 @@ const canApprove = computed(() =>
   hasPermission({ role: role.value, permissions: auth.permissions }, '建议审阅确认')
 )
 
-const visibleItems = computed(() => items.value.slice(0, visibleLimit.value))
+const pageCount = computed(() => Math.max(1, Math.ceil(items.value.length / PAGE_SIZE)))
+const visibleItems = computed(() =>
+  items.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
+)
+watch(pageCount, (count) => {
+  if (page.value > count) {
+    page.value = count
+  }
+})
 const targetGradeLabel = computed(() => {
   const year = impact.value?.academicYear || selectedYear.value
   const matched = /^(\d{4})-(\d{4})$/.exec(year)
@@ -196,6 +227,12 @@ const reviewProgress = computed(() => {
   }
   const done = stages.filter((stage) => isStageDone(stage.reviewStatus)).length
   return Math.round((done / stages.length) * 100)
+})
+
+/** 当前可操作阶段：首个未通过阶段（-1 表示评审已完成）。 */
+const currentStageIndex = computed(() => {
+  const stages = windowInfo.value?.stages ?? []
+  return stages.findIndex((stage) => !isStageDone(stage.reviewStatus))
 })
 
 function messageOf(cause: unknown): string {
@@ -244,10 +281,106 @@ function stageClass(status: string): string {
   if (isStageDone(status)) {
     return 'bg-[#e5f6ef] text-[#1b8060]'
   }
+  if (status.includes('驳回')) {
+    return 'bg-[#fdecec] text-[#b33a3a]'
+  }
   if (isStageActive(status)) {
     return 'border-2 border-[#d6a34d] bg-[#fffaf1] text-[#9b6921]'
   }
   return 'border border-[#d2dee8] bg-[#f8fafb] text-[#8a99a7]'
+}
+
+/** 打开评审操作弹窗：通过可选意见，驳回必填意见。 */
+function openReview(stage: ReviewStage, action: ReviewAction): void {
+  reviewTarget.value = { stageOrder: stage.stageOrder, stageName: stage.reviewLevel, action }
+  reviewOpinion.value = ''
+  reviewError.value = ''
+}
+
+function closeReview(): void {
+  if (reviewing.value) {
+    return
+  }
+  reviewTarget.value = null
+  reviewOpinion.value = ''
+  reviewError.value = ''
+}
+
+/** 打开发起新评审弹窗：默认继承当前窗口起止日期。 */
+function openStartReview(): void {
+  startForm.windowName = ''
+  startForm.startDate = windowInfo.value?.startDate ?? ''
+  startForm.endDate = windowInfo.value?.endDate ?? ''
+  startError.value = ''
+  showStartReview.value = true
+}
+
+/** 发起新的评审主题：新建窗口并从首阶段开始，历史评审保留。 */
+async function submitStartReview(): Promise<void> {
+  const windowName = startForm.windowName.trim()
+  if (!windowName) {
+    startError.value = '请填写评审主题'
+    return
+  }
+  starting.value = true
+  startError.value = ''
+  try {
+    const command: AdjustmentWindowStartCommand = {
+      windowName,
+      startDate: startForm.startDate || undefined,
+      endDate: startForm.endDate || undefined
+    }
+    windowInfo.value = await startAdjustmentWindow(command)
+    windowError.value = ''
+    showStartReview.value = false
+  } catch (cause) {
+    startError.value = messageOf(cause)
+  } finally {
+    starting.value = false
+  }
+}
+
+/** 重新发起调整建议评审：清空审批记录并从首阶段开始。 */
+async function restartReview(): Promise<void> {
+  restarting.value = true
+  restartError.value = ''
+  try {
+    windowInfo.value = await restartAdjustmentWindow()
+    windowError.value = ''
+    showRestartConfirm.value = false
+  } catch (cause) {
+    restartError.value = messageOf(cause)
+  } finally {
+    restarting.value = false
+  }
+}
+
+/** 提交当前阶段评审：成功后原地刷新阶段状态、进度与待确认数。 */
+async function submitReview(): Promise<void> {
+  if (!reviewTarget.value) {
+    return
+  }
+  const opinion = reviewOpinion.value.trim()
+  if (reviewTarget.value.action === 'REJECT' && !opinion) {
+    reviewError.value = '驳回须填写评审意见'
+    return
+  }
+  reviewing.value = true
+  reviewError.value = ''
+  try {
+    windowInfo.value = await submitWindowReview({
+      stageOrder: reviewTarget.value.stageOrder,
+      action: reviewTarget.value.action,
+      opinion
+    })
+    windowError.value = ''
+    reviewTarget.value = null
+    reviewOpinion.value = ''
+  } catch (cause) {
+    reviewError.value = messageOf(cause)
+  } finally {
+    reviewing.value = false
+  }
 }
 
 /** 向导校验：目标体系/周期/范围缺一不可；silent 用于自动预估时不打扰用户。 */
@@ -322,19 +455,38 @@ async function submitGenerate(): Promise<void> {
   }
   const progress = await store.generate(command)
   if (progress?.status === 'COMPLETED') {
+    page.value = 1
     await store.loadList()
   }
 }
 
 async function selectTab(code: string): Promise<void> {
-  visibleLimit.value = 4
+  page.value = 1
   store.setFilter({ type: code })
   await store.loadList()
 }
 
 async function changeStatus(): Promise<void> {
-  visibleLimit.value = 4
+  page.value = 1
   await store.loadList()
+}
+
+/** 关联报告筛选：仅展示报告编制时手动多选关联的建议。 */
+async function changeReport(): Promise<void> {
+  page.value = 1
+  await store.loadList()
+}
+
+function changePage(delta: number): void {
+  page.value = Math.min(Math.max(page.value + delta, 1), pageCount.value)
+}
+
+async function loadReports(): Promise<void> {
+  try {
+    reportOptions.value = (await fetchReports()).records
+  } catch (cause) {
+    reportFilterError.value = messageOf(cause)
+  }
 }
 
 /** 读取依据：expand=true 时同时展开卡片；右栏始终同步当前选中建议依据。 */
@@ -456,6 +608,7 @@ function tabCount(code: string): number {
 onMounted(() => {
   void loadSystems()
   void loadLatestPeriod()
+  void loadReports()
   void loadInitialList()
   void loadWindow()
   void loadImpact()
@@ -463,7 +616,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
+  <div class="app-page mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
     <section class="flex flex-wrap items-start justify-between gap-4" data-testid="suggestion-page-header">
       <div>
         <div class="flex items-center gap-2 text-[10px] text-[#687e92]">
@@ -477,6 +630,16 @@ onMounted(() => {
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <ExportActions :handler="exportSuggestionReport" filename-base="suggestions" />
+        <button
+          v-if="canApprove"
+          class="flex h-8 items-center gap-1.5 rounded-md border border-[#c7d9e8] bg-white px-3 text-[11px] font-medium text-[#236a9b] hover:bg-[#f6fafc]"
+          type="button"
+          data-testid="window-start"
+          @click="openStartReview"
+        >
+          <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-add-circle-linear" /></svg>
+          发起新评审
+        </button>
         <button
           class="flex h-8 items-center gap-1.5 rounded-md bg-[#0d5596] px-3 text-[11px] font-medium text-white hover:bg-[#0a467d]"
           type="button"
@@ -519,7 +682,7 @@ onMounted(() => {
       <article class="rounded-md border border-[#dce5ef] bg-white p-3.5">
         <div class="flex items-center justify-between">
           <span class="text-[10px] text-[#687e92]">建议总数</span>
-          <span class="rounded-sm bg-[#eef5fb] px-1.5 py-0.5 text-[8px] text-[#3e6c8c]">{{ stats?.highPriorityCount ?? 0 }} 高优先级</span>
+          <span class="rounded-sm bg-[#eef5fb] px-1.5 py-0.5 text-[8px] text-[#3e6c8c]">{{ stats?.total ?? 0 }}</span>
         </div>
         <div class="num mt-2 text-[23px] font-semibold text-[#122d49]">
           <span data-testid="stats-total">{{ stats?.total ?? '—' }}</span>
@@ -590,6 +753,18 @@ onMounted(() => {
               {{ tab.label }} <span>{{ tabCount(tab.code) }}</span>
             </button>
             <label class="ml-auto flex items-center gap-1 text-[9px] text-[#7d8e9e]">
+              关联报告
+              <select
+                v-model="filter.reportId"
+                class="h-7 max-w-[150px] rounded border border-[#d8e3ed] bg-white px-2 text-[10px] text-[#2e485f] outline-none"
+                data-testid="report-filter"
+                @change="changeReport"
+              >
+                <option :value="null">全部报告</option>
+                <option v-for="report in reportOptions" :key="report.id" :value="report.id">{{ report.reportName }}</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-1 text-[9px] text-[#7d8e9e]">
               状态
               <select
                 v-model="filter.status"
@@ -600,6 +775,7 @@ onMounted(() => {
                 <option v-for="option in STATUS_OPTIONS" :key="option.code" :value="option.code">{{ option.label }}</option>
               </select>
             </label>
+            <span v-if="reportFilterError" class="text-[9px] text-[#b91c1c]" data-testid="report-filter-error">{{ reportFilterError }}</span>
             <span v-if="!canApprove" class="text-[9px] text-[#96661e]">当前角色不可采纳，仅专业负责人可操作</span>
           </div>
 
@@ -686,11 +862,32 @@ onMounted(() => {
               </div>
             </li>
           </ul>
-          <div v-if="items.length > visibleLimit" class="flex items-center justify-between border-t border-[#edf2f7] px-4 py-2.5 text-[9px] text-[#8e9ca9]">
-            <span>已显示当前筛选条件下的建议，其余建议可通过类型页签查看</span>
-            <button class="text-[#236a99] hover:underline" type="button" @click="visibleLimit = items.length">
-              加载全部 {{ items.length }} 条
-            </button>
+          <div
+            v-if="pageCount > 1"
+            class="flex items-center justify-between border-t border-[#edf2f7] px-4 py-2.5 text-[9px] text-[#8e9ca9]"
+            data-testid="suggestion-pagination"
+          >
+            <span data-testid="suggestion-page-text">第 {{ page }} / {{ pageCount }} 页 · 共 {{ items.length }} 条</span>
+            <div class="flex items-center gap-1.5">
+              <button
+                class="rounded border border-[#cfdfea] px-2 py-1 text-[8px] text-[#2c6a91] hover:bg-[#f7fafc] disabled:cursor-not-allowed disabled:opacity-50"
+                type="button"
+                data-testid="suggestion-prev-page"
+                :disabled="page <= 1"
+                @click="changePage(-1)"
+              >
+                上一页
+              </button>
+              <button
+                class="rounded border border-[#cfdfea] px-2 py-1 text-[8px] text-[#2c6a91] hover:bg-[#f7fafc] disabled:cursor-not-allowed disabled:opacity-50"
+                type="button"
+                data-testid="suggestion-next-page"
+                :disabled="page >= pageCount"
+                @click="changePage(1)"
+              >
+                下一页
+              </button>
+            </div>
           </div>
           <p v-if="adoptError" class="px-4 py-2 text-[11px] text-[#b91c1c]" data-testid="adopt-error">
             {{ adoptError.message }}
@@ -743,7 +940,18 @@ onMounted(() => {
               <div class="h-4 w-1 rounded-full bg-[#1b659f]"></div>
               <h3 class="text-[13px] font-semibold text-[#17344f]">评审进度</h3>
             </div>
-            <span class="rounded-sm border border-[#d6e2ec] bg-white px-2 py-0.5 text-[8px] text-[#315c7f]">{{ reviewProgress }}%</span>
+            <div class="flex items-center gap-2">
+              <button
+                v-if="canApprove && windowInfo"
+                class="rounded border border-[#cfdfea] px-2 py-0.5 text-[8px] text-[#236a9b] hover:bg-[#f6fafc]"
+                type="button"
+                data-testid="window-restart"
+                @click="showRestartConfirm = true"
+              >
+                重新发起评审
+              </button>
+              <span class="rounded-sm border border-[#d6e2ec] bg-white px-2 py-0.5 text-[8px] text-[#315c7f]">{{ reviewProgress }}%</span>
+            </div>
           </div>
           <template v-if="windowInfo">
             <p class="mt-3 text-[11px] font-medium text-[#324d64]" data-testid="window-name">{{ windowInfo.windowName }}</p>
@@ -770,6 +978,32 @@ onMounted(() => {
                   <div class="mt-0.5 text-[9px] text-[#93a1ae]">
                     {{ stage.reviewTime ?? '—' }} · {{ stage.owner ?? '—' }}
                     <template v-if="stage.pendingCount !== null"> · 待确认 {{ stage.pendingCount }} 项</template>
+                    <template v-if="stage.operator"> · 审批人 {{ stage.operator }}</template>
+                  </div>
+                  <p v-if="stage.reviewOpinion" class="mt-0.5 text-[9px] leading-4 text-[#7b8b9c]" data-testid="review-opinion">
+                    意见：{{ stage.reviewOpinion }}
+                  </p>
+                  <div
+                    v-if="canApprove && index === currentStageIndex"
+                    class="mt-1.5 flex items-center gap-2"
+                    data-testid="review-actions"
+                  >
+                    <button
+                      class="rounded border border-[#bfe3d4] bg-[#f2fbf7] px-2 py-0.5 text-[9px] font-medium text-[#177f59] hover:bg-[#e5f6ef]"
+                      type="button"
+                      data-testid="review-approve"
+                      @click="openReview(stage, 'APPROVE')"
+                    >
+                      通过
+                    </button>
+                    <button
+                      class="rounded border border-[#f0d0d0] bg-[#fdf3f3] px-2 py-0.5 text-[9px] font-medium text-[#b33a3a] hover:bg-[#fdecec]"
+                      type="button"
+                      data-testid="review-reject"
+                      @click="openReview(stage, 'REJECT')"
+                    >
+                      驳回
+                    </button>
                   </div>
                 </div>
               </div>
@@ -837,6 +1071,190 @@ onMounted(() => {
       <span>产业数据库与人才需求预测系统 · 专业动态调整建议</span>
       <span>建议结果需经学术委员会审定后方可执行 · {{ targetGradeLabel }}培养方案</span>
     </footer>
+
+    <div
+      v-if="showStartReview"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[#0b2238]/40 p-6"
+      data-testid="window-start-modal"
+      @click.self="showStartReview = false"
+    >
+      <section class="w-full max-w-[520px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <div>
+            <h3 class="text-[14px] font-semibold text-[#17344f]">发起新评审</h3>
+            <p class="mt-0.5 text-[10px] text-[#8a99a7]">新建评审主题，历史评审记录保留</p>
+          </div>
+          <button
+            class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]"
+            type="button"
+            data-testid="window-start-close"
+            @click="showStartReview = false"
+          >
+            <svg class="ic text-[18px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <form class="p-5" data-testid="window-start-form" @submit.prevent="submitStartReview">
+          <label class="text-[10px] font-medium text-[#536b7e]">
+            评审主题
+            <textarea
+              v-model="startForm.windowName"
+              class="mt-1.5 w-full resize-none rounded border border-[#d7e2ec] bg-white px-2.5 py-2 text-[11px] text-[#344d62] outline-none focus:border-[#8fb9d8]"
+              rows="3"
+              maxlength="128"
+              placeholder="如：课程内容更新（团队协作）：岗位需求上升且课程未覆盖，建议优先新增相关技能点"
+              data-testid="window-start-name"
+            ></textarea>
+          </label>
+          <div class="mt-3 grid grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1 text-[10px] font-medium text-[#536b7e]">
+              开始日期
+              <input
+                v-model="startForm.startDate"
+                class="h-8 rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none"
+                type="date"
+                data-testid="window-start-date"
+              />
+            </label>
+            <label class="flex flex-col gap-1 text-[10px] font-medium text-[#536b7e]">
+              结束日期
+              <input
+                v-model="startForm.endDate"
+                class="h-8 rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none"
+                type="date"
+                data-testid="window-start-end"
+              />
+            </label>
+          </div>
+          <p class="mt-3 rounded-sm bg-[#f6fafc] px-2.5 py-2 text-[9px] leading-4 text-[#6f8394]">
+            提交后将创建一个新的评审窗口，并从“系初审”开始四级评审；原评审记录保留在系统中。
+          </p>
+          <p v-if="startError" class="mt-2 text-[10px] text-[#b91c1c]" data-testid="window-start-error">{{ startError }}</p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              class="h-8 rounded border border-[#d7e2ec] bg-white px-3 text-[11px] text-[#4c6579] hover:bg-[#f6fafc]"
+              type="button"
+              data-testid="window-start-cancel"
+              @click="showStartReview = false"
+            >
+              取消
+            </button>
+            <button
+              class="h-8 rounded bg-[#0d5596] px-3 text-[11px] font-medium text-white hover:bg-[#0a467d] disabled:opacity-60"
+              type="submit"
+              :disabled="starting"
+              data-testid="window-start-submit"
+            >
+              {{ starting ? '发起中…' : '发起评审' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div
+      v-if="showRestartConfirm"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[#0b2238]/40 p-6"
+      data-testid="window-restart-modal"
+      @click.self="showRestartConfirm = false"
+    >
+      <section class="w-full max-w-[420px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <h3 class="text-[14px] font-semibold text-[#17344f]">重新发起评审</h3>
+          <button
+            class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]"
+            type="button"
+            data-testid="window-restart-close"
+            @click="showRestartConfirm = false"
+          >
+            <svg class="ic text-[18px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <div class="p-5">
+          <p class="text-[11px] leading-5 text-[#536b7e]">
+            将清空当前四级评审的审批人、意见与时间，并从“系初审”重新开始。此操作不可撤销。
+          </p>
+          <p v-if="restartError" class="mt-2 text-[10px] text-[#b91c1c]" data-testid="window-restart-error">{{ restartError }}</p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              class="h-8 rounded border border-[#d7e2ec] bg-white px-3 text-[11px] text-[#4c6579] hover:bg-[#f6fafc]"
+              type="button"
+              data-testid="window-restart-cancel"
+              @click="showRestartConfirm = false"
+            >
+              取消
+            </button>
+            <button
+              class="h-8 rounded bg-[#0d5596] px-3 text-[11px] font-medium text-white hover:bg-[#0a467d] disabled:opacity-60"
+              type="button"
+              data-testid="window-restart-confirm"
+              :disabled="restarting"
+              @click="restartReview"
+            >
+              {{ restarting ? '处理中…' : '确认重新发起' }}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div
+      v-if="reviewTarget"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[#0b2238]/40 p-6"
+      data-testid="review-modal"
+      @click.self="closeReview"
+    >
+      <section class="w-full max-w-[440px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <div>
+            <h3 class="text-[14px] font-semibold text-[#17344f]">
+              {{ reviewTarget.action === 'APPROVE' ? '通过评审' : '驳回评审' }}
+            </h3>
+            <p class="mt-0.5 text-[10px] text-[#8a99a7]">{{ reviewTarget.stageName }}</p>
+          </div>
+          <button
+            class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]"
+            type="button"
+            data-testid="review-close"
+            @click="closeReview"
+          >
+            <svg class="ic text-[18px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <form class="p-5" data-testid="review-form" @submit.prevent="submitReview">
+          <label class="text-[10px] font-medium text-[#536b7e]">
+            评审意见
+            <span v-if="reviewTarget.action === 'REJECT'" class="text-[#b33a3a]">（驳回必填）</span>
+          </label>
+          <textarea
+            v-model="reviewOpinion"
+            class="mt-1.5 w-full resize-none rounded border border-[#d7e2ec] bg-white px-2.5 py-2 text-[11px] text-[#344d62] outline-none focus:border-[#8fb9d8]"
+            rows="4"
+            maxlength="500"
+            :placeholder="reviewTarget.action === 'REJECT' ? '请填写驳回原因' : '可选填写评审意见'"
+            data-testid="review-opinion-input"
+          ></textarea>
+          <p v-if="reviewError" class="mt-2 text-[10px] text-[#b91c1c]" data-testid="review-error">{{ reviewError }}</p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              class="h-8 rounded border border-[#d7e2ec] bg-white px-3 text-[11px] text-[#4c6579] hover:bg-[#f6fafc]"
+              type="button"
+              data-testid="review-cancel"
+              @click="closeReview"
+            >
+              取消
+            </button>
+            <button
+              class="h-8 rounded bg-[#0d5596] px-3 text-[11px] font-medium text-white hover:bg-[#0a467d] disabled:opacity-60"
+              type="submit"
+              :disabled="reviewing"
+              data-testid="review-submit"
+            >
+              {{ reviewing ? '提交中…' : reviewTarget.action === 'APPROVE' ? '确认通过' : '确认驳回' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
 
     <div
       v-if="showWizard"

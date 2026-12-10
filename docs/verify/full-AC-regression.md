@@ -1,7 +1,19 @@
 # 全量 AC 回归记录（T264）
 
-> 依据：`spec.md` §7（91 条 AC）、`tasks.md` 附录 A 全覆盖核对表、`plan.md` v3.41.0、`constitution.md` v3.2。
+> 依据：`spec.md` §7（当前 93 条 AC）、`tasks.md` 附录 A 全覆盖核对表、`plan.md` v3.91.0、`constitution.md` v3.2。
 > 执行日期：2026-12-01。回归环境：本机全栈（MySQL/Redis/RocketMQ/Nacos + 5 服务 + 前端 5173）。
+
+> **2026-12-04 状态更新（本文 §2~§4 为 2026-12-01 历史回归记录，保留备查，不再作为当前唯一结论）**
+>
+> - 当前前端自动化：`npm test` **51 个文件 / 328 用例全部通过**（2026-12-04 复跑，含课程附件上下传测试）；`npm run typecheck` 与 `npm run lint`（零警告）通过；生产构建成功。
+> - **M1 E2E 已执行**：`e2e/m1-smoke.spec.ts` **4 passed**（AC-01/02/03/30/31/33/65/66/73/74/75/76/92），详见 `M1-AC-regression.md`。
+> - **M4 E2E 已执行**：`e2e/m4-dashboard.spec.ts` **4 passed**（AC-14~20/33/34/35/37/38/40/72/96/97），详见 `M4-AC-regression.md`。
+> - **T355 浏览器解析阈值已执行**：`e2e/m2-parse-limit.spec.ts` **3 passed**（≤50MB 本地解析、>50MB 转后台、解析异常兜底、控制台 0 错误）；`importFilePreview.test.ts` 7 用例通过。
+> - **T358 AC-99 已执行**：`e2e/m2-ac99-analysis.spec.ts` **1 passed**；真实模型 `deepseek-flash`（modelId=14）完成批量打标与导入分析（`ai_call_log` 3896/3897 SUCCESS）；非计算机“销售经理”`job_family=NULL`，未进入标签与 AI 分析；课程技能点不可用由 `ImportAnalysisServiceTest` 通过（退出码 0）。
+> - **T349 真实模型回归**：模型连通性 324ms 成功；真实 API 模式已完成 2 条记录打标与导入分析，写入 `job_family=SOFTWARE_RD`；后端 `mvn -q test` 与前端全量结果见 §2。
+> - **课程附件前端入口（列表/上传/下载）**已补齐，AC-32 页面能力可用；CI 门禁见 `.gitlab-ci.yml` 与 `scripts/ci-local.ps1`。
+> - **>50MB 后端流式解析**：浏览器端超限提示已验证；>50MB 后端实际解析仍记录为待验证。
+> - **AI 模型**：真实模型已启用并可完成打标/分析；不再仅做逻辑审查。
 
 ## 1. 结论口径
 
@@ -18,13 +30,15 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 后端全量 | `cd backend; mvn -q test` | exit 0；common 25、gateway 48、user 113、ai 140、data 652、curriculum 87，合计 **1065 用例，0 失败 0 错误 0 跳过** |
+| 后端全量（2026-12-04 复跑） | `cd backend; mvn -q test` | exit 0；全部模块测试通过（含 `ImportAnalysisServiceTest` 课程技能点不可用用例） |
+| 前端全量（2026-12-04 复跑） | `cd frontend; npm test` | 51 文件 / **328 用例**全部通过；typecheck、lint 零警告；生产构建成功 |
 | 前端全量 | `cd frontend; npm test` | **46 个文件、275 用例全部通过** |
 | 契约同步 | `scripts/check-contract.ps1` | 0 差异（见 `M7-contract-sync.md`） |
 | 运行冒烟 | 网关 + 前端 | 管理员登录、`/admin` 模型配置列表、`/reports` 报告库与运行导出均通过 |
 
-E2E 状态：M1/M4 无脚本；M2/M3/M6 脚本存在但未执行；M5 已于 2026-12-01 两次复跑通过（范围拉回后 `1 passed (11.8s)`，含大纲导出与生成建议断言，见 `M5-AC-regression.md`）。**M5 以外不以 E2E 作为 AC 的通过依据。**
+E2E 状态：M1/M4/M2 解析阈值/AC-99 已于 2026-12-04 夜间执行并通过（M1 4/4、M4 4/4、T355 3/3、T358 1/1）；M2/M3/M6 其余用例脚本已修复登录选择器，待统一回归；M5 已于 2026-12-01 两次复跑通过。**其余未执行 E2E 不作为 AC 通过依据。**
 
-## 3. AC 逐条结论（91/91）
+## 3. AC 逐条结论（2026-12-01 历史口径 91/91；当前 spec 为 93 条）
 
 ### 3.1 M1 用户域与系统管理（13 条）
 
@@ -172,7 +186,7 @@ E2E 状态：M1/M4 无脚本；M2/M3/M6 脚本存在但未执行；M5 已于 202
 
 ## 5. 结论
 
-- 91/91 条 AC 均有结论与证据，无“未验证且无记录”的条目。
+- 2026-12-01 时 91/91 条 AC 均有结论与证据，无“未验证且无记录”的条目；当前 spec 为 93 条，新增/变更条目见文首状态说明。
 - 自动化回归：后端 1065 用例、前端 275 用例全部通过；契约同步 0 差异。
 - 已知偏差 5 项均为文档化范围收敛或数据模型限制，无未登记缺陷。
 - 剩余验证集中在 E2E（按用户裁决不执行）与 `T265` 的运维类人工项，见 `M7-release-checklist.md`。

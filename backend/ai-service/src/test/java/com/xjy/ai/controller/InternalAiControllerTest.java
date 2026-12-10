@@ -1,7 +1,9 @@
 package com.xjy.ai.controller;
 
 import com.xjy.ai.client.ModelHttpClient;
+import com.xjy.ai.model.AnnualConclusionVO;
 import com.xjy.ai.mq.TaggingModelClient;
+import com.xjy.ai.service.AnnualConclusionAiService;
 import com.xjy.ai.service.ModelRouteService;
 import com.xjy.ai.service.PredictYearsService;
 import com.xjy.ai.service.PreMappingService;
@@ -40,6 +42,8 @@ class InternalAiControllerTest {
 
     private final ModelRouteService modelRouteService = mock(ModelRouteService.class);
     private final ModelHttpClient modelHttpClient = mock(ModelHttpClient.class);
+    private final AnnualConclusionAiService annualConclusionAiService =
+            mock(AnnualConclusionAiService.class);
 
     @BeforeEach
     void setUp() {
@@ -48,9 +52,26 @@ class InternalAiControllerTest {
                         new PreMappingService(modelRouteService, modelHttpClient, mock(QuotaGuard.class)),
                         mock(com.xjy.ai.service.PredictionAiService.class),
                         mock(PredictYearsService.class), new SuggestionEstimateService(),
-                        mock(com.xjy.ai.service.ImportAnalysisAiService.class)))
+                        mock(com.xjy.ai.service.ImportAnalysisAiService.class),
+                        mock(com.xjy.ai.service.SkillTagMappingService.class),
+                        annualConclusionAiService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @Test
+    @DisplayName("REQ-59 年度关键结论接口：返回结论/支撑指标/跳转引用")
+    void req59_annualConclusions() throws Exception {
+        when(annualConclusionAiService.generate(any())).thenReturn(List.of(
+                new AnnualConclusionVO("建议执行率稳步提升", "建议执行率 75.0%（3/4）", "/suggestions")));
+
+        mockMvc.perform(post("/internal/ai/annual-conclusions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"year\":2026,\"dataSummary\":\"年度=2026\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].conclusion").value("建议执行率稳步提升"))
+                .andExpect(jsonPath("$[0].supportMetric").value("建议执行率 75.0%（3/4）"))
+                .andExpect(jsonPath("$[0].jumpRef").value("/suggestions"));
     }
 
     @Test
@@ -85,7 +106,9 @@ class InternalAiControllerTest {
         MockMvc failingMvc = MockMvcBuilders.standaloneSetup(new InternalAiController(failing,
                         mock(com.xjy.ai.service.PredictionAiService.class),
                         mock(PredictYearsService.class), new SuggestionEstimateService(),
-                        mock(com.xjy.ai.service.ImportAnalysisAiService.class)))
+                        mock(com.xjy.ai.service.ImportAnalysisAiService.class),
+                        mock(com.xjy.ai.service.SkillTagMappingService.class),
+                        annualConclusionAiService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
 

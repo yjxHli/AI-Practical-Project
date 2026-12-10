@@ -3,6 +3,8 @@ package com.xjy.data.mapper;
 import com.xjy.data.model.AchievementRow;
 import com.xjy.data.model.CategoryAggregate;
 import com.xjy.data.model.KeyConclusion;
+import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -47,4 +49,16 @@ public interface AchievementLedgerMapper {
             + " ORDER BY FIELD(category, 'PROFESSION', 'COURSE_CONTENT', 'SKILL_POINT',"
             + " 'PRACTICE_PROJECT', 'TEACHING_RESOURCE'), id")
     List<AchievementRow> listAchievements(@Param("year") int year);
+
+    /** 删除指定年度已生成的关键结论（重新生成前替换）。 */
+    @Delete("DELETE FROM achievement_ledger WHERE item_kind = 'CONCLUSION' AND `year` = #{year}")
+    int deleteConclusions(@Param("year") int year);
+
+    /** 写入一条年度关键结论。 */
+    @Insert("INSERT INTO achievement_ledger"
+            + " (item_kind, `year`, conclusion_text, support_metric, jump_ref)"
+            + " VALUES ('CONCLUSION', #{year}, #{conclusion}, #{supportMetric}, #{jumpRef})")
+    int insertConclusion(@Param("year") int year, @Param("conclusion") String conclusion,
+                         @Param("supportMetric") String supportMetric,
+                         @Param("jumpRef") String jumpRef);
 }

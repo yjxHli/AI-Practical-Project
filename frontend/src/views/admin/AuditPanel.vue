@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   exportAuditReport,
   fetchLoginRecords,
@@ -20,12 +20,21 @@ import { ApiError } from '../../types/api'
 
 const { can } = usePermission()
 
+const PAGE_SIZE = 10
+
 const expanded = ref(false)
 const activeView = ref<'OPERATION' | 'LOGIN'>('OPERATION')
 const operationLogs = ref<AuditLogVO[]>([])
 const loginRecords = ref<LoginRecordVO[]>([])
+const operationPage = ref(1)
+const loginPage = ref(1)
+const operationTotal = ref(0)
+const loginTotal = ref(0)
 const loading = ref(false)
 const loadError = ref<AsyncErrorState | null>(null)
+
+const operationPages = computed(() => Math.max(1, Math.ceil(operationTotal.value / PAGE_SIZE)))
+const loginPages = computed(() => Math.max(1, Math.ceil(loginTotal.value / PAGE_SIZE)))
 
 const exportType = ref<AuditReportType>('OPERATION')
 const exportRange = ref(90)
@@ -36,17 +45,37 @@ async function loadLogs(): Promise<void> {
   loading.value = true
   loadError.value = null
   try {
-    const [operationPage, loginPage] = await Promise.all([
-      fetchOperationLogs(undefined, 1, 10),
-      fetchLoginRecords(undefined, 1, 10)
+    const [operationResult, loginResult] = await Promise.all([
+      fetchOperationLogs(undefined, operationPage.value, PAGE_SIZE),
+      fetchLoginRecords(undefined, loginPage.value, PAGE_SIZE)
     ])
-    operationLogs.value = operationPage.records
-    loginRecords.value = loginPage.records
+    operationLogs.value = operationResult.records
+    operationTotal.value = operationResult.total
+    loginRecords.value = loginResult.records
+    loginTotal.value = loginResult.total
   } catch (cause) {
     loadError.value = toAsyncError(cause)
   } finally {
     loading.value = false
   }
+}
+
+/** 审计日志翻页（操作日志/登录审计各自独立分页）。 */
+async function changePage(delta: number): Promise<void> {
+  if (activeView.value === 'OPERATION') {
+    const next = operationPage.value + delta
+    if (next < 1 || next > operationPages.value) {
+      return
+    }
+    operationPage.value = next
+  } else {
+    const next = loginPage.value + delta
+    if (next < 1 || next > loginPages.value) {
+      return
+    }
+    loginPage.value = next
+  }
+  await loadLogs()
 }
 
 async function toggle(): Promise<void> {
@@ -84,272 +113,206 @@ async function submitExport(): Promise<void> {
 function formatTime(value: string | null): string {
   return value ? value.replace('T', ' ').slice(0, 19) : '—'
 }
+
+/** 操作内容的分类色块（与原型日志分类标签一致）。 */
+function logCategory(content: string | null): { label: string; cls: string } {
+  const text = content ?? ''
+  if (text.includes('停用')) {
+    return { label: '停用', cls: 'bg-[#fbeef0] text-[#a04452]' }
+  }
+  if (text.includes('账号')) {
+    return { label: '账号', cls: 'bg-[#eef5fb] text-[#2c6288]' }
+  }
+  if (text.includes('权限') || text.includes('角色')) {
+    return { label: '权限', cls: 'bg-[#f1f0fa] text-[#5a5ca5]' }
+  }
+  if (text.includes('数据源')) {
+    return { label: '数据源', cls: 'bg-[#f7f2e9] text-[#8a682f]' }
+  }
+  if (text.includes('标签')) {
+    return { label: '标签', cls: 'bg-[#f2fbf7] text-[#177f59]' }
+  }
+  if (text.includes('模型') || text.includes('配额')) {
+    return { label: '模型', cls: 'bg-[#eef5fb] text-[#2c6288]' }
+  }
+  if (text.includes('导出')) {
+    return { label: '导出', cls: 'bg-[#f7f2e9] text-[#8a682f]' }
+  }
+  if (text.includes('导入')) {
+    return { label: '导入', cls: 'bg-[#eef5fb] text-[#2c6288]' }
+  }
+  return { label: '操作', cls: 'bg-[#f1f5f8] text-[#4e6a80]' }
+}
 </script>
 
 <template>
-  <section class="audit-panel">
-    <header class="audit-panel__header">
-      <button class="btn btn--toggle" data-testid="audit-toggle" type="button" @click="toggle">
+  <section>
+    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[#edf2f7] bg-[#fbfcfd] px-4 py-2.5">
+      <button
+        class="flex h-7 items-center gap-1.5 rounded border border-[#cfdbe8] bg-white px-2.5 text-[9px] text-[#315c7f] hover:bg-[#f7fafc]"
+        data-testid="audit-toggle"
+        type="button"
+        @click="toggle"
+      >
+        <svg class="ic text-[12px]" aria-hidden="true"><use href="#i-document-text-linear" /></svg>
         审计日志{{ expanded ? '（收起）' : '' }}
       </button>
-      <p class="audit-panel__note">审计日志只读，不可编辑或删除；仅保留最近 90 天。</p>
+      <p class="text-[9px] text-[#8b9aa9]">审计日志只读，不可编辑或删除；仅保留最近 90 天。</p>
     </header>
 
     <div v-if="expanded" class="audit-content" data-testid="audit-content">
-      <div class="audit-views">
-        <button
-          class="btn btn--small"
-          :class="{ 'btn--active': activeView === 'OPERATION' }"
-          data-testid="view-operation"
-          type="button"
-          @click="activeView = 'OPERATION'"
-        >
-          操作日志
-        </button>
-        <button
-          class="btn btn--small"
-          :class="{ 'btn--active': activeView === 'LOGIN' }"
-          data-testid="view-login"
-          type="button"
-          @click="activeView = 'LOGIN'"
-        >
-          登录审计
-        </button>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#edf2f7] bg-[#fbfdff] px-4 py-2">
+        <div class="flex items-center gap-1.5">
+          <button
+            class="h-7 rounded px-2.5 text-[9px]"
+            :class="activeView === 'OPERATION' ? 'bg-[#eef6fc] text-[#22638e]' : 'text-[#5f7386] hover:bg-[#f7fafc]'"
+            data-testid="view-operation"
+            type="button"
+            @click="activeView = 'OPERATION'"
+          >
+            操作日志
+          </button>
+          <button
+            class="h-7 rounded px-2.5 text-[9px]"
+            :class="activeView === 'LOGIN' ? 'bg-[#eef6fc] text-[#22638e]' : 'text-[#5f7386] hover:bg-[#f7fafc]'"
+            data-testid="view-login"
+            type="button"
+            @click="activeView = 'LOGIN'"
+          >
+            登录审计
+          </button>
+        </div>
+
+        <div v-if="can('审计导出')" class="flex flex-wrap items-end gap-2">
+          <label class="flex flex-col gap-1 text-[9px] text-[#5f7386]">
+            报表类型
+            <select v-model="exportType" class="h-7 rounded border border-[#d7e2ec] bg-white px-1.5 text-[9px] text-[#344d62] outline-none" data-testid="export-type">
+              <option value="OPERATION">操作日志</option>
+              <option value="LOGIN">登录审计</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-[9px] text-[#5f7386]">
+            时间范围（1~90 天）
+            <input v-model.number="exportRange" class="h-7 w-[86px] rounded border border-[#d7e2ec] bg-white px-1.5 text-[9px] text-[#344d62] outline-none" data-testid="export-range" type="number" min="1" max="90" />
+          </label>
+          <button class="h-7 rounded border border-[#cfe0ec] bg-white px-3 text-[9px] text-[#2c6a91] hover:bg-[#f3f9fd] disabled:opacity-50" data-testid="export-submit" type="button" :disabled="exporting" @click="submitExport">
+            {{ exporting ? '导出中…' : '导出报表' }}
+          </button>
+          <p
+            v-if="exportFeedback"
+            class="text-[9px]"
+            :class="exportFeedback.type === 'error' ? 'text-[#a8382f]' : 'text-[#1a7d5b]'"
+            data-testid="export-feedback"
+            role="alert"
+          >
+            {{ exportFeedback.message }}
+          </p>
+        </div>
       </div>
 
-      <div v-if="can('审计导出')" class="audit-export">
-        <label class="export-field">
-          <span>报表类型</span>
-          <select v-model="exportType" data-testid="export-type">
-            <option value="OPERATION">操作日志</option>
-            <option value="LOGIN">登录审计</option>
-          </select>
-        </label>
-        <label class="export-field">
-          <span>时间范围（1~90 天）</span>
-          <input v-model.number="exportRange" data-testid="export-range" type="number" min="1" max="90" />
-        </label>
-        <button class="btn btn--primary" data-testid="export-submit" type="button" :disabled="exporting" @click="submitExport">
-          {{ exporting ? '导出中…' : '导出报表' }}
-        </button>
-        <p
-          v-if="exportFeedback"
-          class="audit-export__feedback"
-          :class="exportFeedback.type === 'error' ? 'audit-export__feedback--error' : ''"
-          data-testid="export-feedback"
-          role="alert"
-        >
-          {{ exportFeedback.message }}
-        </p>
-      </div>
-
-      <p v-if="loadError" class="audit-panel__error" data-testid="audit-error" role="alert">
+      <p v-if="loadError" class="mx-4 mt-2 rounded-sm border border-[#efc7c3] bg-[#fdf4f3] px-3 py-2 text-[9px] text-[#a8382f]" data-testid="audit-error" role="alert">
         审计日志加载失败：{{ loadError.message }}
         <span v-if="loadError.traceId">（traceId：{{ loadError.traceId }}）</span>
       </p>
 
-      <p v-if="loading" class="audit-panel__hint">加载中…</p>
+      <p v-if="loading" class="px-4 py-4 text-center text-[9px] text-[#93a1af]">加载中…</p>
 
-      <div v-if="!loading && !loadError && activeView === 'OPERATION'" class="audit-table-wrapper">
-        <table class="audit-table">
-          <thead>
+      <div v-if="!loading && !loadError && activeView === 'OPERATION'" class="overflow-x-auto">
+        <table class="w-full min-w-[620px] border-collapse text-left">
+          <thead class="bg-[#f7f9fb] text-[9px] text-[#718396]">
             <tr>
-              <th>账号</th>
-              <th>工号</th>
-              <th>操作时间</th>
-              <th>操作内容</th>
-              <th>请求路径</th>
-              <th>链路ID</th>
+              <th class="px-4 py-2.5 font-medium">操作账号</th>
+              <th class="px-3 py-2.5 font-medium">操作时间</th>
+              <th class="px-4 py-2.5 font-medium">操作内容</th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="log in operationLogs" :key="log.id">
-              <td>{{ log.accountName ?? '—' }}</td>
-              <td>{{ log.employeeNo ?? '—' }}</td>
-              <td>{{ formatTime(log.operateTime) }}</td>
-              <td>{{ log.operateContent ?? '—' }}</td>
-              <td>{{ log.requestPath ?? '—' }}</td>
-              <td>{{ log.traceId ?? '—' }}</td>
+          <tbody class="divide-y divide-[#edf2f6] text-[9.5px] text-[#455b6f]">
+            <tr v-for="log in operationLogs" :key="log.id" class="hover:bg-[#fafcfe]">
+              <td class="px-4 py-2.5">
+                <div class="font-medium text-[#2c4a60]">{{ log.accountName ?? '—' }}</div>
+                <div class="mt-0.5 text-[8px] text-[#94a2af]">
+                  {{ log.employeeNo ?? '—' }}<span v-if="log.requestPath"> · {{ log.requestPath }}</span>
+                </div>
+              </td>
+              <td class="num px-3 py-2.5 text-[9px] text-[#75899a]">{{ formatTime(log.operateTime) }}</td>
+              <td class="px-4 py-2.5">
+                <span class="mr-1.5 rounded-sm px-1.5 py-0.5 text-[8px]" :class="logCategory(log.operateContent).cls">
+                  {{ logCategory(log.operateContent).label }}
+                </span>
+                {{ log.operateContent ?? '—' }}
+                <div v-if="log.traceId" class="mt-0.5 text-[8px] text-[#94a2af]">链路ID {{ log.traceId }}</div>
+              </td>
             </tr>
           </tbody>
         </table>
-        <p v-if="operationLogs.length === 0" class="audit-panel__hint">暂无操作日志</p>
+        <p v-if="operationLogs.length === 0" class="px-4 py-4 text-center text-[9px] text-[#93a1af]">暂无操作日志</p>
       </div>
 
-      <div v-if="!loading && !loadError && activeView === 'LOGIN'" class="audit-table-wrapper">
-        <table class="audit-table">
-          <thead>
+      <div v-if="!loading && !loadError && activeView === 'LOGIN'" class="overflow-x-auto">
+        <table class="w-full min-w-[620px] border-collapse text-left">
+          <thead class="bg-[#f7f9fb] text-[9px] text-[#718396]">
             <tr>
-              <th>账号</th>
-              <th>工号</th>
-              <th>登录结果</th>
-              <th>登录时间</th>
-              <th>客户端</th>
-              <th>操作内容</th>
-              <th>链路ID</th>
+              <th class="px-4 py-2.5 font-medium">操作账号</th>
+              <th class="px-3 py-2.5 font-medium">登录结果</th>
+              <th class="px-3 py-2.5 font-medium">登录时间</th>
+              <th class="px-3 py-2.5 font-medium">客户端</th>
+              <th class="px-4 py-2.5 font-medium">操作内容</th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="record in loginRecords" :key="record.id">
-              <td>{{ record.accountName ?? '—' }}</td>
-              <td>{{ record.employeeNo ?? '—' }}</td>
-              <td>{{ record.loginResult ?? '—' }}</td>
-              <td>{{ formatTime(record.operateTime) }}</td>
-              <td>{{ record.clientInfo ?? '—' }}</td>
-              <td>{{ record.operateContent ?? '—' }}</td>
-              <td>{{ record.traceId ?? '—' }}</td>
+          <tbody class="divide-y divide-[#edf2f6] text-[9.5px] text-[#455b6f]">
+            <tr v-for="record in loginRecords" :key="record.id" class="hover:bg-[#fafcfe]">
+              <td class="px-4 py-2.5">
+                <div class="font-medium text-[#2c4a60]">{{ record.accountName ?? '—' }}</div>
+                <div class="mt-0.5 text-[8px] text-[#94a2af]">{{ record.employeeNo ?? '—' }}</div>
+              </td>
+              <td class="px-3 py-2.5">
+                <span class="rounded-sm border border-[#cfe3d9] bg-[#f2fbf7] px-1.5 py-0.5 text-[8px] text-[#177f59]">{{ record.loginResult ?? '—' }}</span>
+              </td>
+              <td class="num px-3 py-2.5 text-[9px] text-[#75899a]">{{ formatTime(record.operateTime) }}</td>
+              <td class="px-3 py-2.5 text-[#637b8e]">{{ record.clientInfo ?? '—' }}</td>
+              <td class="px-4 py-2.5">
+                {{ record.operateContent ?? '—' }}
+                <div v-if="record.traceId" class="mt-0.5 text-[8px] text-[#94a2af]">链路ID {{ record.traceId }}</div>
+              </td>
             </tr>
           </tbody>
         </table>
-        <p v-if="loginRecords.length === 0" class="audit-panel__hint">暂无登录审计记录</p>
+        <p v-if="loginRecords.length === 0" class="px-4 py-4 text-center text-[9px] text-[#93a1af]">暂无登录审计记录</p>
+      </div>
+
+      <div class="flex items-center justify-between border-t border-[#edf2f7] px-4 py-2.5 text-[8.5px] text-[#93a1af]">
+        <span>
+          共 {{ activeView === 'OPERATION' ? operationTotal : loginTotal }} 条记录 · 按操作时间倒序
+        </span>
+        <span class="flex items-center gap-2">
+          <button
+            class="rounded border border-[#d6e2ec] bg-white px-2 py-1 text-[8.5px] text-[#315c7f] hover:bg-[#f7fafc] disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+            data-testid="audit-prev"
+            :disabled="activeView === 'OPERATION' ? operationPage <= 1 : loginPage <= 1"
+            @click="changePage(-1)"
+          >
+            上一页
+          </button>
+          <span class="num" data-testid="audit-page-info">
+            {{ activeView === 'OPERATION' ? operationPage : loginPage }} /
+            {{ activeView === 'OPERATION' ? operationPages : loginPages }}
+          </span>
+          <button
+            class="rounded border border-[#d6e2ec] bg-white px-2 py-1 text-[8.5px] text-[#315c7f] hover:bg-[#f7fafc] disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+            data-testid="audit-next"
+            :disabled="activeView === 'OPERATION' ? operationPage >= operationPages : loginPage >= loginPages"
+            @click="changePage(1)"
+          >
+            下一页
+          </button>
+          <span class="flex items-center gap-1">
+            <svg class="ic text-[11px]" aria-hidden="true"><use href="#i-shield-check-linear" /></svg>
+            日志不可编辑与删除
+          </span>
+        </span>
       </div>
     </div>
   </section>
 </template>
-
-<style scoped>
-.audit-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.audit-panel__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.btn {
-  padding: 6px 12px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text, #e6edf7);
-  cursor: pointer;
-}
-
-.btn--toggle {
-  border-color: var(--color-accent, #4da3ff);
-  color: var(--color-accent, #4da3ff);
-}
-
-.btn--small {
-  padding: 4px 10px;
-  font-size: 12px;
-}
-
-.btn--active {
-  background: rgba(77, 163, 255, 0.18);
-  border-color: var(--color-accent, #4da3ff);
-  color: var(--color-accent, #4da3ff);
-}
-
-.btn--primary {
-  border-color: var(--color-accent, #4da3ff);
-  background: var(--color-accent, #4da3ff);
-  color: #04101f;
-  font-weight: 600;
-}
-
-.audit-panel__note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-text-muted, #a9b7cc);
-}
-
-.audit-content {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 8px;
-  background: rgba(16, 26, 46, 0.75);
-}
-
-.audit-views {
-  display: flex;
-  gap: 8px;
-}
-
-.audit-export {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 12px;
-  border: 1px dashed var(--color-border, #1e2c47);
-  border-radius: 6px;
-}
-
-.export-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--color-text-muted, #a9b7cc);
-}
-
-.export-field select,
-.export-field input {
-  padding: 6px 8px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 6px;
-  background: var(--color-bg, #0b1220);
-  color: var(--color-text, #e6edf7);
-}
-
-.audit-export__feedback {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-accent, #4da3ff);
-}
-
-.audit-export__feedback--error {
-  color: #ff8f8f;
-}
-
-.audit-panel__error {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: rgba(255, 107, 107, 0.12);
-  color: #ff8f8f;
-  font-size: 13px;
-}
-
-.audit-panel__hint {
-  margin: 0;
-  padding: 12px;
-  color: var(--color-text-muted, #a9b7cc);
-  text-align: center;
-  font-size: 13px;
-}
-
-.audit-table-wrapper {
-  overflow-x: auto;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 6px;
-}
-
-.audit-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.audit-table th,
-.audit-table td {
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--color-border, #1e2c47);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.audit-table th {
-  color: var(--color-text-muted, #a9b7cc);
-  font-weight: 500;
-}
-</style>

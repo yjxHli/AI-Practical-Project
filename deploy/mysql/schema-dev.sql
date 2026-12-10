@@ -105,6 +105,8 @@ CREATE TABLE IF NOT EXISTS `import_task` (
   `fetched_bytes` BIGINT DEFAULT NULL,
   `total_records` INT NOT NULL DEFAULT 0,
   `status` VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  `batch_status` VARCHAR(16) DEFAULT NULL,
+  `batch_message` VARCHAR(500) DEFAULT NULL,
   `confirmed_at` DATETIME DEFAULT NULL,
   `validated_at` DATETIME DEFAULT NULL,
   `analyzed_at` DATETIME DEFAULT NULL,
@@ -165,6 +167,7 @@ CREATE TABLE IF NOT EXISTS `job_record` (
   `hr_agency_info` VARCHAR(500) DEFAULT NULL,
   `hr_agency_cert` VARCHAR(255) DEFAULT NULL,
   `agency_relation_cert` VARCHAR(255) DEFAULT NULL,
+  `discard_flag` TINYINT(1) NOT NULL DEFAULT 0,
   `duplicate_flag` TINYINT(1) NOT NULL DEFAULT 0,
   `duplicate_of_id` BIGINT UNSIGNED DEFAULT NULL,
   `job_family` VARCHAR(16) DEFAULT NULL,
@@ -306,6 +309,16 @@ CREATE TABLE IF NOT EXISTS `report` (
   `review_opinions_json` JSON DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_report_report_code` (`report_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `report_suggestion` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `report_id` BIGINT UNSIGNED NOT NULL,
+  `suggestion_id` BIGINT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_report_suggestion` (`report_id`, `suggestion_id`),
+  KEY `idx_report_suggestion_suggestion` (`suggestion_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `achievement_ledger` (
@@ -491,4 +504,17 @@ CREATE TABLE IF NOT EXISTS `course_attachment` (
   PRIMARY KEY (`id`),
   KEY `idx_attachment_course` (`course_id`,`uploaded_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 人才供给演示数据（2026-12-08 用户裁决：分析页人才供需比演示口径，仅用于本地联调/演示）
+CREATE TABLE IF NOT EXISTS `data_db`.`talent_supply_demo` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `stat_month` DATE NOT NULL COMMENT '统计月份（当月 1 日）',
+  `supply_count` INT NOT NULL COMMENT '当月人才供给人数（演示数据）',
+  `source_note` VARCHAR(100) NOT NULL DEFAULT '演示数据',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_talent_supply_month` (`stat_month`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='人才供给演示数据（月度）';
+
 

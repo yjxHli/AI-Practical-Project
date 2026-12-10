@@ -19,7 +19,9 @@ public record ImportAnalysisPreviewVO(
         List<SkillChange> topSkills,
         AiAnalysis aiAnalysis,
         String aiStatus,
-        String aiMessage) {
+        String aiMessage,
+        String aiMappingStatus,
+        String aiMappingMessage) {
 
     /** 分析阶段：code/名称/状态（DONE/RUNNING/PENDING/FAILED）/摘要。 */
     public record Stage(String code, String name, String status, String detail) {

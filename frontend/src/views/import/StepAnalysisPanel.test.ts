@@ -118,6 +118,27 @@ describe('StepAnalysisPanel', () => {
     expect(fetchAnalysisMock.mock.calls.length).toBe(before + 1)
   })
 
+  it('REQ-06 已完成任务支持重新分析，覆盖展示最新 AI 结果', async () => {
+    const wrapper = await mountPanel(COMPLETED)
+    const rerun = wrapper.get('[data-testid="analysis-rerun"]')
+    runAnalysisMock.mockResolvedValue({
+      ...COMPLETED,
+      aiAnalysis: { ...COMPLETED.aiAnalysis!, confidencePct: 91.2 }
+    })
+
+    await rerun.trigger('click')
+    await flushPromises()
+
+    expect(runAnalysisMock).toHaveBeenCalledWith(7)
+    expect(wrapper.get('[data-testid="analysis-confidence"]').text()).toBe('91.2%')
+  })
+
+  it('REQ-06 分析未完成时不展示重新分析按钮', async () => {
+    const wrapper = await mountPanel({ ...COMPLETED, status: 'ANALYZING' })
+    expect(wrapper.find('[data-testid="analysis-rerun"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('REQ-06 展示大模型分析：新增技能、新兴技能、置信度与热度变化', async () => {
     const wrapper = await mountPanel(COMPLETED)
 

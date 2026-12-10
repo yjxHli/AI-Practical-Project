@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -76,6 +77,34 @@ class QualityLedgerTest {
     }
 
     @Test
+    @DisplayName("AC-94 规则调整后下次导入生效：停用时跳过 FORMAT，启用后写入台账")
+    void ac94_ruleChangeTakesEffectOnNextImport() {
+        when(cleanRuleMapper.findAll()).thenReturn(List.of(
+                rule("DEDUP", true), rule("NORMALIZE", false)));
+
+        executor.execute("IMP-A", new QualityRuleExecutor.Counters(1, 0, 0, 3));
+
+        ArgumentCaptor<QualityLedgerMapper.LedgerEntry> first =
+                ArgumentCaptor.forClass(QualityLedgerMapper.LedgerEntry.class);
+        verify(ledgerMapper).insert(first.capture());
+        assertThat(first.getValue().getIssueType()).isEqualTo("DUPLICATE");
+
+        clearInvocations(ledgerMapper);
+        when(cleanRuleMapper.findAll()).thenReturn(List.of(
+                rule("DEDUP", true), rule("NORMALIZE", true)));
+
+        executor.execute("IMP-B", new QualityRuleExecutor.Counters(0, 0, 0, 3));
+
+        ArgumentCaptor<QualityLedgerMapper.LedgerEntry> second =
+                ArgumentCaptor.forClass(QualityLedgerMapper.LedgerEntry.class);
+        verify(ledgerMapper).insert(second.capture());
+        assertThat(second.getValue().getImportTaskCode()).isEqualTo("IMP-B");
+        assertThat(second.getValue().getIssueType()).isEqualTo("FORMAT");
+        assertThat(second.getValue().getRuleCode()).isEqualTo("NORMALIZE");
+        assertThat(second.getValue().getRecordCount()).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("AC-94 无问题数据且规则停用：不写任何台账行")
     void ac94_noIssuesNoLedger() {
         when(cleanRuleMapper.findAll()).thenReturn(List.of(
@@ -85,6 +114,10 @@ class QualityLedgerTest {
         executor.execute("IMP-20261128-002", new QualityRuleExecutor.Counters(0, 0, 0, 0));
 
         verify(ledgerMapper, never()).insert(any(QualityLedgerMapper.LedgerEntry.class));
+    }
+
+    private static CleanRuleMapper.RuleRow rule(String code, boolean enabled) {
+        return new CleanRuleMapper.RuleRow(code, code, enabled, null, null, null);
     }
 
     @Test

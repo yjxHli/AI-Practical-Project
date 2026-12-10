@@ -57,8 +57,9 @@ public class TaggingRetryService {
         importTaskStateMachine.assertTransition(task.status(), STATUS_ANALYZING);
         importTaskMapper.updateStatus(taskId, STATUS_ANALYZING, LocalDateTime.now(clock));
         // 人工重试：释放同批次业务键的消费幂等标记，否则重投消息会被判为重复投递直接丢弃。
-        idempotentGuard.release(MqTopic.AI_TAGGING_TASK.topicName() + ":" + task.taskCode());
-        idempotentGuard.release(MqTopic.AI_TAGGING_RESULT.topicName() + ":" + task.taskCode());
+        String businessKey = TaggingDispatchService.businessKey(task.taskCode(), taskId);
+        idempotentGuard.release(MqTopic.AI_TAGGING_TASK.topicName() + ":" + businessKey);
+        idempotentGuard.release(MqTopic.AI_TAGGING_RESULT.topicName() + ":" + businessKey);
         int validRecords = Math.toIntExact(importResultMapper.countValidRecords(taskId));
         taggingDispatchService.dispatch(taskId, task.taskCode(),
                 task.totalRecords() == null ? 0 : task.totalRecords(), validRecords);

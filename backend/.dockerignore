@@ -1,0 +1,32 @@
+# 构建产物：Maven target（含 class 与旧 JAR），禁止进入构建上下文
+**/target/
+target/
+*.class
+*.jar
+
+# 本机运行残留：日志目录与 classpath 转储（gateway-service 下存在实体）
+logs/
+**/logs/
+*.log
+cp.txt
+**/data/storage/
+
+# 版本控制与 IDE
+.git
+.gitignore
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# 本地环境与敏感文件
+.env
+.env.*
+*.key
+*.pem
+
+# 系统与临时文件
+.DS_Store
+Thumbs.db
+*.tmp

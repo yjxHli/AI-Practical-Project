@@ -80,13 +80,24 @@ const KPI: AnalysisKpi = {
     targetCoveragePercent: null,
     dataScopeLabel: '去重职位数'
   },
+  jobCategory: { totalCategoryCount: 0, newCategoryCount: 0 },
+  recruitCycle: { averageDays: null },
+  courseCoverage: { coveragePercent: null, coveredJobCount: 0, labeledJobCount: 0, note: null },
+  supplyDemand: { computable: false, ratio: null, demandCount: 0, supplyCount: 0, note: null },
   effectiveSampleCount: 1200,
   sampleNote: '时间归属=招聘需求发布时间'
 }
 
 const JOB_STRUCTURE: JobStructure = {
   combo: { quarters: [{ label: '2026Q1', jobCount: 10, avgSalary: null }] },
-  cityDistribution: { topCities: [], highestDemandCity: null, highestGrowthCity: null, highestGrowthPercent: null },
+  cityDistribution: {
+    topCities: [],
+    highestDemandCity: null,
+    highestGrowthCity: null,
+    highestGrowthPercent: null,
+    highestSalaryCity: null,
+    highestSalary: null
+  },
   jobs: [
     {
       jobName: 'Java开发工程师',
@@ -94,6 +105,10 @@ const JOB_STRUCTURE: JobStructure = {
       yoy: { computable: false, percent: null },
       avgSalary: null,
       coreSkills: ['Java', 'Spring'],
+      coreSkillTags: [
+        { tagId: null, tagName: 'Java' },
+        { tagId: null, tagName: 'Spring' }
+      ],
       scarcityIndex: 72.5,
       scarcityStatus: '紧缺'
     }

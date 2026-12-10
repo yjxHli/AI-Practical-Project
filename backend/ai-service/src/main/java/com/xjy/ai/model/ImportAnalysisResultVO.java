@@ -18,7 +18,8 @@ public record ImportAnalysisResultVO(
         String jobStandardizationDetail,
         String skillExtractionDetail,
         String heatAnalysisDetail,
-        String trendPredictionDetail) {
+        String trendPredictionDetail,
+        String modelVersion) {
 
     /** 岗位命中的课程已有技能点（pointName 必须来自课程技能点快照）。 */
     public record MatchedSkillPoint(String pointName, String courseName, String evidence) {

@@ -3,12 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import {
-  countText,
   exportAnalysis,
   percentText,
   type AnalysisExportType
 } from '../api/analysis'
-import { changeRateText, type PeriodType } from '../api/dashboard'
+import { changeRateText, fetchFilterOptions, type FilterOptions, type PeriodType } from '../api/dashboard'
 import PredictionPanel from '../components/analysis/PredictionPanel.vue'
 import { useAnalysisStore, type AnalysisTab } from '../stores/analysis'
 import { defaultPeriodValue } from '../stores/dashboard'
@@ -55,21 +54,17 @@ const EXPORT_OPTIONS: Array<{ type: AnalysisExportType; label: string }> = [
   { type: 'SKILL_LIST', label: '导出技能清单' }
 ]
 
-/** 分析页筛选（spec.md#REQ-39）：城市 / 岗位族 / 周期。 */
-const CITY_OPTIONS = [
+/** 分析页筛选（spec.md#REQ-39）：城市 / 岗位族 / 周期；城市与岗位族枚举由后端字典提供。 */
+const filterOptions = ref<FilterOptions>({ regions: [], industries: [], jobFamilies: [] })
+const filterOptionError = ref('')
+const cityOptions = computed(() => [
   { value: '', label: '长三角全域' },
-  { value: '上海市', label: '上海市' },
-  { value: '江苏省', label: '江苏省' },
-  { value: '浙江省', label: '浙江省' },
-  { value: '安徽省', label: '安徽省' }
-]
-const JOB_FAMILY_OPTIONS = [
+  ...filterOptions.value.regions.map((region) => ({ value: region, label: region }))
+])
+const jobFamilyOptions = computed(() => [
   { value: '', label: '全部岗位' },
-  { value: 'SOFTWARE_RD', label: '软件研发' },
-  { value: 'DATA_AI', label: '数据与 AI' },
-  { value: 'TEST_OPS', label: '测试运维' },
-  { value: 'PRODUCT_DESIGN', label: '产品设计' }
-]
+  ...filterOptions.value.jobFamilies
+])
 interface PeriodOption {
   value: string
   label: string
@@ -155,7 +150,7 @@ const periodLabelText = computed(
     filter.value.periodValue
 )
 const familyLabel = computed(
-  () => JOB_FAMILY_OPTIONS.find((option) => option.value === jobFamily.value)?.label ?? '全部岗位'
+  () => jobFamilyOptions.value.find((option) => option.value === jobFamily.value)?.label ?? '全部岗位'
 )
 
 const exportingType = ref<AnalysisExportType | null>(null)
@@ -174,6 +169,11 @@ function salaryText(value: number | null | undefined): string {
   return value === null || value === undefined
     ? '无数据'
     : `¥${Math.round(value).toLocaleString('en-US')}`
+}
+
+/** 千分位格式（对齐原型 46,820 一类数值）。 */
+function numberText(value: number): string {
+  return value.toLocaleString('zh-CN')
 }
 
 function updateHintClass(hint: string | null): string {
@@ -199,10 +199,28 @@ function scarcityClass(status: string): string {
   return 'bg-[#f6fafc] text-[#4d7087] border-[#d3e2ed]'
 }
 
-const CHART_WIDTH = 600
-const CHART_HEIGHT = 220
-const CHART_PAD = { left: 50, right: 50, top: 18, bottom: 30 }
+const CHART_WIDTH = 800
+const CHART_HEIGHT = 250
+const CHART_PAD = { left: 60, right: 26, top: 26, bottom: 32 }
+const PLOT_BOTTOM = CHART_HEIGHT - CHART_PAD.bottom
 const SKILL_COLORS = ['#165d94', '#23897a', '#b58438', '#657b92', '#8e5aa8']
+/** 城市条形按排名取原型 6 档蓝色。 */
+const CITY_BAR_COLORS = ['#155d94', '#2b75a9', '#4689b6', '#2382bd', '#6e9ec2', '#8aafc9']
+
+/** 图表数值缩写（对齐原型 128.6k / 19.4k）。 */
+function compactNumber(value: number): string {
+  if (value >= 1000) {
+    const scaled = value / 1000
+    return `${scaled >= 100 ? Math.round(scaled) : scaled.toFixed(1).replace(/\.0$/, '')}k`
+  }
+  return String(Math.round(value))
+}
+
+/** 季度轴标签：2026Q3 → 26Q3（对齐原型）。 */
+function quarterAxisLabel(label: string): string {
+  const matched = /^(\d{4})\s*Q([1-4])$/i.exec(label.trim())
+  return matched ? `${matched[1].slice(2)}Q${matched[2]}` : label
+}
 
 /** 岗位需求结构组合图：季度需求柱 + 平均月薪折线（REQ-41）。 */
 const comboQuarters = computed(() => jobStructure.value?.combo.quarters ?? [])
@@ -214,56 +232,85 @@ const hasComboData = computed(() => comboQuarters.value.some(
 
 const comboGeometry = computed(() => {
   const quarters = comboQuarters.value
-  if (quarters.length === 0) {
-    return {
-      bars: [] as Array<{ label: string; x: number; y: number; width: number; height: number }>,
-      salaryPoints: [] as Array<{ x: number; y: number }>,
-      labels: [] as Array<{ x: number; label: string }>,
-      maxJob: 0,
-      maxSalary: null as number | null
-    }
-  }
   const innerWidth = CHART_WIDTH - CHART_PAD.left - CHART_PAD.right
-  const innerHeight = CHART_HEIGHT - CHART_PAD.top - CHART_PAD.bottom
+  const innerHeight = PLOT_BOTTOM - CHART_PAD.top
   const maxJob = Math.max(...quarters.map((quarter) => quarter.jobCount), 1)
   const salaries = quarters
     .map((quarter) => quarter.avgSalary)
-    .filter((value): value is number => value !== null)
+    .filter((value): value is number => value !== null && value !== undefined)
   const maxSalary = salaries.length > 0 ? Math.max(...salaries) : null
-  const step = innerWidth / quarters.length
-  const barWidth = Math.min(42, step * 0.5)
+  const step = quarters.length > 0 ? innerWidth / quarters.length : innerWidth
+  const barWidth = Math.min(48, step * 0.5)
   const bars = quarters.map((quarter, index) => {
     const height = Math.max((quarter.jobCount / maxJob) * innerHeight, quarter.jobCount > 0 ? 2 : 0)
+    const center = CHART_PAD.left + step * index + step / 2
     return {
       label: quarter.label,
-      x: CHART_PAD.left + step * index + (step - barWidth) / 2,
-      y: CHART_PAD.top + innerHeight - height,
+      center,
+      x: center - barWidth / 2,
+      y: PLOT_BOTTOM - height,
       width: barWidth,
-      height
+      height,
+      value: quarter.jobCount
     }
   })
-  const salaryPoints = quarters
-    .map((quarter, index) => {
-      if (quarter.avgSalary === null) {
-        return null
-      }
-      return {
-        x: CHART_PAD.left + step * index + step / 2,
-        y: CHART_PAD.top + innerHeight - (quarter.avgSalary / (maxSalary ?? 1)) * innerHeight
-      }
-    })
-    .filter((point): point is { x: number; y: number } => point !== null)
-  const labels = quarters.map((quarter, index) => ({
-    x: CHART_PAD.left + step * index + step / 2,
-    label: quarter.label
+  const salaryPoints = quarters.flatMap((quarter, index) => {
+    if (quarter.avgSalary === null || quarter.avgSalary === undefined || maxSalary === null) {
+      return []
+    }
+    return [{
+      x: CHART_PAD.left + step * index + step / 2,
+      y: PLOT_BOTTOM - (quarter.avgSalary / maxSalary) * innerHeight,
+      value: quarter.avgSalary
+    }]
+  })
+  const barLabels = bars
+    .map((bar, index) => ({
+      x: bar.center,
+      y: bar.y - 4,
+      text: compactNumber(bar.value),
+      dark: index === bars.length - 1
+    }))
+    .filter((label) => label.text !== '0')
+  const salaryLabels = salaryPoints.map((point) => ({
+    x: point.x,
+    y: point.y - 5,
+    text: compactNumber(point.value)
   }))
-  return { bars, salaryPoints, labels, maxJob, maxSalary }
+  const leftTicks = [1, 0.75, 0.5, 0.25, 0].map((ratio, index) => ({
+    y: CHART_PAD.top + (index / 4) * innerHeight,
+    text: compactNumber(maxJob * ratio)
+  }))
+  const rightTicks = maxSalary === null
+    ? []
+    : [1, 0.75, 0.5, 0.25, 0.1].map((ratio, index) => ({
+      y: CHART_PAD.top + (index / 4) * innerHeight,
+      text: compactNumber(maxSalary * ratio)
+    }))
+  const xLabels = quarters.map((quarter, index) => ({
+    x: CHART_PAD.left + step * index + step / 2,
+    label: quarterAxisLabel(quarter.label)
+  }))
+  return { bars, salaryPoints, barLabels, salaryLabels, leftTicks, rightTicks, xLabels, maxJob, maxSalary }
 })
 
 const comboSalaryPolyline = computed(() =>
   comboGeometry.value.salaryPoints.map((point) => `${point.x},${point.y}`).join(' ')
 )
 const latestQuarter = computed(() => comboQuarters.value[comboQuarters.value.length - 1] ?? null)
+
+/** 图表标题中的周期范围（如 2025 Q1 — 2026 Q3）。 */
+const comboRange = computed(() => {
+  const quarters = comboQuarters.value
+  if (quarters.length === 0) {
+    return ''
+  }
+  const format = (label: string): string => {
+    const matched = /^(\d{4})\s*Q([1-4])$/i.exec(label.trim())
+    return matched ? `${matched[1]} Q${matched[2]}` : label
+  }
+  return `${format(quarters[0].label)} — ${format(quarters[quarters.length - 1].label)}`
+})
 
 /** 城市需求分布 TOP6（REQ-41）。 */
 const cityShares = computed(() => jobStructure.value?.cityDistribution.topCities ?? [])
@@ -274,18 +321,27 @@ function cityBarWidth(jobCount: number): string {
 }
 
 /** 核心技能热度折线：多技能序列，空值断线不伪造（REQ-42）。 */
+const SKILL_CHART_WIDTH = 800
+const SKILL_CHART_HEIGHT = 255
+const SKILL_PAD = { left: 58, right: 30, top: 26, bottom: 23 }
+const SKILL_PLOT_BOTTOM = SKILL_CHART_HEIGHT - SKILL_PAD.bottom
+const SKILL_Y_TICKS = [100, 80, 60, 40, 20, 0].map((value, index) => ({
+  value,
+  y: SKILL_PAD.top + (index / 5) * (SKILL_PLOT_BOTTOM - SKILL_PAD.top)
+}))
+
 const skillChart = computed(() => {
   const series = skillTrend.value?.series ?? []
   if (series.length === 0) {
     return { series: [] as Array<{ tagName: string; color: string; segments: string[]; points: Array<{ x: number; y: number }> }>, labels: [] as Array<{ x: number; label: string }>, hasData: false }
   }
   const pointCount = Math.max(...series.map((item) => item.points.length), 1)
-  const innerWidth = CHART_WIDTH - CHART_PAD.left - CHART_PAD.right
-  const innerHeight = CHART_HEIGHT - CHART_PAD.top - CHART_PAD.bottom
+  const innerWidth = SKILL_CHART_WIDTH - SKILL_PAD.left - SKILL_PAD.right
+  const innerHeight = SKILL_PLOT_BOTTOM - SKILL_PAD.top
   const xAt = (index: number): number =>
-    CHART_PAD.left + (pointCount === 1 ? innerWidth / 2 : (index / (pointCount - 1)) * innerWidth)
+    SKILL_PAD.left + (pointCount === 1 ? innerWidth / 2 : (index / (pointCount - 1)) * innerWidth)
   const yAt = (heat: number): number =>
-    CHART_PAD.top + (1 - Math.max(0, Math.min(100, heat)) / 100) * innerHeight
+    SKILL_PAD.top + (1 - Math.max(0, Math.min(100, heat)) / 100) * innerHeight
 
   const plotted = series.map((item, seriesIndex) => {
     const segments: string[] = []
@@ -418,7 +474,17 @@ async function handleExport(type: AnalysisExportType): Promise<void> {
   }
 }
 
+async function loadFilterOptions(): Promise<void> {
+  filterOptionError.value = ''
+  try {
+    filterOptions.value = await fetchFilterOptions()
+  } catch (error) {
+    filterOptionError.value = error instanceof Error ? error.message : '筛选字典加载失败，请刷新后重试'
+  }
+}
+
 onMounted(async () => {
+  await loadFilterOptions()
   store.applyRouteQuery(route.query)
   if (!route.query.periodValue) {
     await store.applyLatestPeriodIfDefault()
@@ -429,7 +495,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
+  <div class="app-page mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
     <section class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <div class="flex items-center gap-2 text-[10px] text-[#687e92]">
@@ -474,7 +540,7 @@ onMounted(async () => {
           class="h-7 rounded border border-[#d8e3ed] bg-[#fbfdff] px-2 text-[11px] text-[#2e485f] outline-none"
           data-testid="filter-city"
         >
-          <option v-for="option in CITY_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+          <option v-for="option in cityOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </div>
       <div class="flex items-center gap-1.5">
@@ -484,7 +550,7 @@ onMounted(async () => {
           class="h-7 rounded border border-[#d8e3ed] bg-[#fbfdff] px-2 text-[11px] text-[#2e485f] outline-none"
           data-testid="filter-job-family"
         >
-          <option v-for="option in JOB_FAMILY_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+          <option v-for="option in jobFamilyOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </div>
       <div class="flex items-center gap-1.5">
@@ -518,6 +584,7 @@ onMounted(async () => {
         {{ city || '长三角全域' }} · {{ familyLabel }} · {{ periodLabelText }}
       </span>
     </section>
+    <p v-if="filterOptionError" class="mt-2 text-[10px] text-[#a8382f]" data-testid="analysis-filter-options-error">{{ filterOptionError }}</p>
 
     <section class="mt-4 grid grid-cols-2 gap-3.5 xl:grid-cols-4" data-testid="analysis-kpi">
       <p v-if="kpiLoading" class="col-span-2 py-4 text-center text-[11px] text-[#7b8b9c] xl:col-span-4">加载中…</p>
@@ -532,7 +599,7 @@ onMounted(async () => {
             <svg class="ic text-[18px] text-[#2d78aa]" aria-hidden="true"><use href="#i-case-minimalistic-bold-duotone" /></svg>
           </div>
           <div class="num mt-2 text-[26px] font-semibold text-[#122d49]">
-            <span data-testid="kpi-job-demand">{{ kpi.jobDemand.totalJobs }}</span>
+            <span data-testid="kpi-job-demand">{{ numberText(kpi.jobDemand.totalJobs) }}</span>
             <span class="ml-1 text-[10px] font-normal text-[#8191a2]">个</span>
           </div>
           <div class="mt-1 text-[10px]">
@@ -561,7 +628,7 @@ onMounted(async () => {
           </template>
           <template v-else>
             <div class="num mt-2 text-[26px] font-semibold text-[#122d49]">
-              <span data-testid="kpi-job-category">{{ kpi.jobCategory.totalCategoryCount }}</span>
+              <span data-testid="kpi-job-category">{{ numberText(kpi.jobCategory.totalCategoryCount) }}</span>
               <span class="ml-1 text-[10px] font-normal text-[#8191a2]">类</span>
             </div>
             <div class="mt-1 text-[10px]" data-testid="kpi-job-category-detail">
@@ -589,9 +656,16 @@ onMounted(async () => {
             <span class="text-[11px] text-[#677b8f]">人才供需比</span>
             <svg class="ic text-[18px] text-[#218376]" aria-hidden="true"><use href="#i-users-group-rounded-bold-duotone" /></svg>
           </div>
-          <div class="mt-2 text-[26px] font-semibold text-[#122d49]" data-testid="kpi-supply-demand">无法计算</div>
+          <div class="num mt-2 text-[26px] font-semibold text-[#122d49]" data-testid="kpi-supply-demand">
+            {{ kpi.supplyDemand.computable && kpi.supplyDemand.ratio !== null
+              ? `1 : ${kpi.supplyDemand.ratio.toFixed(1)}`
+              : '无法计算' }}
+          </div>
           <div class="mt-1 text-[10px] text-[#8998a7]" data-testid="kpi-supply-demand-note">
-            缺少人才供给数据，暂无法计算
+            {{ kpi.supplyDemand.note ?? '缺少人才供给数据，暂无法计算' }}
+          </div>
+          <div class="mt-1 text-[9px] text-[#93a1b1]" data-testid="kpi-supply-demand-detail">
+            需求 {{ numberText(kpi.supplyDemand.demandCount) }} · 供给 {{ numberText(kpi.supplyDemand.supplyCount) }}
           </div>
         </article>
       </template>
@@ -612,6 +686,10 @@ onMounted(async () => {
         >
           {{ tab.label }}
         </button>
+        <span class="ml-3 hidden items-center gap-1 text-[9px] text-[#99a7b5] sm:flex">
+          <svg class="ic text-[12px]" aria-hidden="true"><use href="#i-refresh-line-duotone" /></svg>
+          自动分析已完成
+        </span>
       </div>
     </div>
 
@@ -626,7 +704,7 @@ onMounted(async () => {
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf2f7] px-4 py-3.5">
               <div>
                 <h3 class="text-[13px] font-semibold text-[#17344f]">岗位需求规模与薪酬走势</h3>
-                <p class="mt-0.5 text-[10px] text-[#8b9aa9]">季度有效职位数（柱）与平均月薪（折线）</p>
+                <p class="mt-0.5 text-[10px] text-[#8b9aa9]">季度有效职位数（柱）与平均月薪（折线）{{ comboRange ? `，${comboRange}` : '' }}</p>
               </div>
               <div class="flex items-center gap-3 text-[10px] text-[#6b7e91]">
                 <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-[#bdd7e9]"></span>岗位需求</span>
@@ -636,16 +714,19 @@ onMounted(async () => {
             <p v-if="!hasComboData" class="py-10 text-center text-[11px] text-[#7b8b9c]">暂无数据</p>
             <template v-else>
               <div class="px-4 pb-2 pt-3">
-                <svg class="h-[250px] w-full" viewBox="0 0 600 220" role="img" aria-label="岗位需求规模与平均月薪走势">
-                  <line
-                    v-for="step in 5"
-                    :key="`grid-${step}`"
-                    :x1="CHART_PAD.left"
-                    :x2="CHART_WIDTH - CHART_PAD.right"
-                    :y1="CHART_PAD.top + ((step - 1) / 4) * (CHART_HEIGHT - CHART_PAD.top - CHART_PAD.bottom)"
-                    :y2="CHART_PAD.top + ((step - 1) / 4) * (CHART_HEIGHT - CHART_PAD.top - CHART_PAD.bottom)"
-                    stroke="#e8eef4"
-                  />
+                <svg class="h-[250px] w-full" viewBox="0 0 800 250" role="img" aria-label="岗位需求规模与平均月薪走势">
+                  <g stroke="#e8eef4">
+                    <line v-for="y in [26, 74, 122, 170, 218]" :key="`grid-${y}`" x1="60" x2="774" :y1="y" :y2="y" />
+                  </g>
+                  <g fill="#8999a9" font-size="9" text-anchor="end">
+                    <text v-for="tick in comboGeometry.leftTicks" :key="`left-${tick.y}`" x="50" :y="tick.y + 3">{{ tick.text }}</text>
+                  </g>
+                  <g v-if="comboGeometry.rightTicks.length" fill="#8999a9" font-size="9" text-anchor="start">
+                    <text v-for="tick in comboGeometry.rightTicks" :key="`right-${tick.y}`" x="782" :y="tick.y + 3">{{ tick.text }}</text>
+                  </g>
+                  <g fill="#7890a5" font-size="9" text-anchor="middle">
+                    <text v-for="label in comboGeometry.xLabels" :key="`x-${label.label}`" :x="label.x" y="239">{{ label.label }}</text>
+                  </g>
                   <rect
                     v-for="(bar, index) in comboGeometry.bars"
                     :key="bar.label"
@@ -654,9 +735,19 @@ onMounted(async () => {
                     :y="bar.y"
                     :width="bar.width"
                     :height="bar.height"
-                    :fill="index === comboGeometry.bars.length - 1 ? '#2f7dab' : '#bdd7e9'"
+                    :fill="index === comboGeometry.bars.length - 1 ? '#2f7dab' : '#c8dce9'"
                     rx="2"
                   />
+                  <g font-size="8.5" text-anchor="middle">
+                    <text
+                      v-for="(label, index) in comboGeometry.barLabels"
+                      :key="`bar-value-${index}`"
+                      :x="label.x"
+                      :y="label.y"
+                      :fill="label.dark ? '#1d6290' : '#58758c'"
+                      :font-weight="label.dark ? 600 : 400"
+                    >{{ label.text }}</text>
+                  </g>
                   <polyline
                     v-if="comboGeometry.salaryPoints.length > 1"
                     data-testid="combo-salary-line"
@@ -664,6 +755,8 @@ onMounted(async () => {
                     fill="none"
                     stroke="#1d8574"
                     stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
                   />
                   <circle
                     v-for="(point, index) in comboGeometry.salaryPoints"
@@ -676,17 +769,14 @@ onMounted(async () => {
                     stroke="#1d8574"
                     stroke-width="1.8"
                   />
-                  <text
-                    v-for="label in comboGeometry.labels"
-                    :key="label.label"
-                    :x="label.x"
-                    :y="CHART_HEIGHT - 10"
-                    text-anchor="middle"
-                    font-size="9"
-                    fill="#7890a5"
-                  >
-                    {{ label.label }}
-                  </text>
+                  <g fill="#1e7d6c" font-size="8.5" text-anchor="middle">
+                    <text
+                      v-for="(label, index) in comboGeometry.salaryLabels"
+                      :key="`salary-label-${index}`"
+                      :x="label.x"
+                      :y="label.y"
+                    >{{ label.text }}</text>
+                  </g>
                 </svg>
               </div>
               <div v-if="latestQuarter" class="mx-4 mb-3 grid grid-cols-3 divide-x divide-[#e7edf4] rounded bg-[#f8fafc] py-2.5">
@@ -718,35 +808,35 @@ onMounted(async () => {
             <div v-else class="mt-4 space-y-3">
               <div v-for="(item, index) in cityShares" :key="item.city" data-testid="city-share-item">
                 <div class="flex items-center justify-between text-[10px]">
-                  <span class="flex items-center gap-1.5 text-[#425b71]">
-                    <span class="num text-[9px] text-[#a0acb8]">{{ String(index + 1).padStart(2, '0') }}</span>
-                    {{ item.city }}
-                  </span>
+                  <span class="text-[#425b71]">{{ item.city }}</span>
                   <span class="num text-[#607588]">
-                    {{ item.jobCount }} · {{ item.sharePercent === null ? '无法计算' : `${item.sharePercent.toFixed(1)}%` }}
+                    {{ numberText(item.jobCount) }} · {{ item.sharePercent === null ? '无法计算' : `${item.sharePercent.toFixed(1)}%` }}
                   </span>
                 </div>
                 <div class="mt-1.5 h-2 overflow-hidden rounded-sm bg-[#eef3f7]">
-                  <div class="h-full rounded-sm bg-[#2d73a8]" :style="{ width: cityBarWidth(item.jobCount) }"></div>
+                  <div
+                    class="h-full rounded-sm"
+                    :style="{ width: cityBarWidth(item.jobCount), backgroundColor: CITY_BAR_COLORS[index % CITY_BAR_COLORS.length] }"
+                  ></div>
                 </div>
               </div>
             </div>
             <div class="mt-4 grid grid-cols-2 gap-2 border-t border-[#edf2f6] pt-3">
-              <div>
-                <div class="text-[9px] text-[#8998a7]">最高增速城市</div>
-                <div class="mt-1 text-[11px] font-medium text-[#324d64]" data-testid="city-highest-growth">
-                  {{ jobStructure.cityDistribution.highestGrowthCity ?? '无数据' }}
-                  <span v-if="jobStructure.cityDistribution.highestGrowthPercent !== null" class="text-[#17805b]">
-                    {{ changeRateText({ computable: true, percent: jobStructure.cityDistribution.highestGrowthPercent }) }}
-                  </span>
-                </div>
-              </div>
               <div>
                 <div class="text-[9px] text-[#8998a7]">最高薪酬城市</div>
                 <div class="mt-1 text-[11px] font-medium text-[#324d64]" data-testid="city-highest-salary">
                   {{ jobStructure.cityDistribution.highestSalaryCity ?? '无数据' }}
                   <span v-if="jobStructure.cityDistribution.highestSalary !== null && jobStructure.cityDistribution.highestSalary !== undefined" class="text-[#324d64]">
                     · {{ salaryText(jobStructure.cityDistribution.highestSalary) }}
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div class="text-[9px] text-[#8998a7]">最高增速城市</div>
+                <div class="mt-1 text-[11px] font-medium text-[#324d64]" data-testid="city-highest-growth">
+                  {{ jobStructure.cityDistribution.highestGrowthCity ?? '无数据' }}
+                  <span v-if="jobStructure.cityDistribution.highestGrowthPercent !== null" class="text-[#17805b]">
+                    {{ changeRateText({ computable: true, percent: jobStructure.cityDistribution.highestGrowthPercent }) }}
                   </span>
                 </div>
               </div>
@@ -821,7 +911,7 @@ onMounted(async () => {
                   @click="drillJob(job.jobName)"
                 >
                   <td class="px-4 py-2.5 font-medium text-[#253f56]">{{ job.jobName }}</td>
-                  <td class="num px-3 py-2.5 text-right font-semibold text-[#1d3b55]">{{ job.demandCount }}</td>
+                  <td class="num px-3 py-2.5 text-right font-semibold text-[#1d3b55]">{{ numberText(job.demandCount) }}</td>
                   <td class="num px-3 py-2.5 text-right" :class="job.yoy.computable ? 'text-[#16815b]' : 'text-[#8b99a8]'">
                     {{ changeRateText(job.yoy) }}
                   </td>
@@ -888,16 +978,19 @@ onMounted(async () => {
           <p v-if="!skillChart.hasData" class="py-10 text-center text-[11px] text-[#7b8b9c]">暂无热度数据</p>
           <template v-else>
             <div class="px-3 pb-2 pt-3">
-              <svg class="h-[255px] w-full" viewBox="0 0 600 220" role="img" aria-label="核心技能热度变化折线图">
+              <svg class="h-[255px] w-full" viewBox="0 0 800 255" role="img" aria-label="核心技能热度变化折线图">
                 <line
-                  v-for="step in 5"
-                  :key="`grid-${step}`"
-                  :x1="CHART_PAD.left"
-                  :x2="CHART_WIDTH - CHART_PAD.right"
-                  :y1="CHART_PAD.top + ((step - 1) / 4) * (CHART_HEIGHT - CHART_PAD.top - CHART_PAD.bottom)"
-                  :y2="CHART_PAD.top + ((step - 1) / 4) * (CHART_HEIGHT - CHART_PAD.top - CHART_PAD.bottom)"
+                  v-for="y in [26, 68, 110, 152, 194, 232]"
+                  :key="`grid-${y}`"
+                  x1="58"
+                  x2="770"
+                  :y1="y"
+                  :y2="y"
                   stroke="#e8eef4"
                 />
+                <g fill="#8999a9" font-size="9" text-anchor="end">
+                  <text v-for="tick in SKILL_Y_TICKS" :key="`skill-y-${tick.value}`" x="48" :y="tick.y + 3">{{ tick.value }}</text>
+                </g>
                 <g v-for="series in skillChart.series" :key="series.tagName">
                   <polyline
                     v-for="(segment, index) in series.segments"
@@ -925,7 +1018,7 @@ onMounted(async () => {
                   v-for="label in skillChart.labels"
                   :key="label.label"
                   :x="label.x"
-                  :y="CHART_HEIGHT - 10"
+                  :y="248"
                   text-anchor="middle"
                   font-size="9"
                   fill="#7890a5"
@@ -1126,6 +1219,7 @@ onMounted(async () => {
         :region="filter.region"
         :industry="filter.industry"
         :job-family="filter.jobFamily"
+        :job-family-options="jobFamilyOptions"
       />
     </section>
 

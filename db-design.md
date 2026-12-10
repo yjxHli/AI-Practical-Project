@@ -3,8 +3,8 @@ title: "人才智库系统 数据库设计文档 (db-design.md)"
 description: "基于 spec.md v2.22 的数据模型设计：四库分域（user_db/ai_db/data_db/curriculum_db）、实体关系、表结构、索引与约束、数据字典、生命周期与追溯矩阵"
 author: "数据库架构师（AI）产出，用户逐轮交互裁决确认"
 created: "2026-11-24"
-updated: "2026-12-03"
-version: "1.21.0"
+updated: "2026-12-08"
+version: "1.22.8"
 status: "已确认（结构化设计总结草案经用户确认后生成）"
 category: "db-design"
 tags: ["人才智库", "数据库设计", "MySQL", "数据模型", "追溯矩阵"]
@@ -12,9 +12,15 @@ tags: ["人才智库", "数据库设计", "MySQL", "数据模型", "追溯矩阵
 
 # 人才智库系统 数据库设计文档 (db-design.md)
 
-> 依据：`spec.md` v2.24.0（confirmed）> `plan.md` v3.22.0（技术架构）> 用户交互裁决（Q1~Q7 + 草案确认，2026-11-24；收尾口径冻结 2026-11-26；导入字段口径、冗余表清理与标准提示词对齐 2026-11-27）。
-> 阶段边界：本阶段仅做数据建模与数据库设计；不含 ORM 选型、代码实现、性能优化实现、部署运维、备份恢复实施方案。
+> 依据：`spec.md` v2.68.0（confirmed）> `plan.md` v3.102.2（技术架构）> 用户交互裁决（Q1~Q7 + 草案确认，2026-11-24；收尾口径冻结 2026-11-26；导入字段口径、冗余表清理与标准提示词对齐 2026-11-27）。
+> 阶段边界：本文为数据建模与表结构基线；ORM 映射、代码实现、性能优化、部署运维与备份恢复实施见源码及相关文档。
 > 来源标注约定：`REQ-*`/`INV-*`/`AC-*`/`NFR-*` = 需求文档明确表述；`归纳` = 对需求的建模归纳；`假设 H-*` = 暂时性假设（见 §11）；`待确认` = 信息缺失（见 §11）；`用户裁决 Qx` = 交互轮裁决结论。
+> v1.22.8 变更（2026-12-08 用户裁决）：**发起新评审主题（spec v2.68.0 / plan v3.102.2）**——每次“发起新评审”新增一行 `adjustment_window`（`window_name` 存评审主题，阶段模板复制并重置），`findLatest` 展示最新窗口；表结构不变，历史窗口保留。
+> v1.22.7 变更（2026-12-08 用户裁决）：**评审发起按钮（spec v2.67.0 / plan v3.102.1）**——调整窗口支持重新发起（重置 `review_stages_json` 与 `current_stage`）；历史报告支持补初始化 `review_progress_json`；表结构不变。
+> v1.22.6 变更（2026-12-08 用户裁决）：**调整建议评审与报告评审强串联（spec v2.66.0 / plan v3.102.0）**——TABLE-27 `report.review_progress_json` 改为真实四级审批流状态（院内初审→校领导审阅→外部专家评审→发布归档），报告创建时初始化；新增历史报告回填脚本 `deploy/mysql/backfill-report-review-progress.sql`；表结构不变。
+> v1.22.5 变更（2026-12-08 用户裁决）：**年度关键结论 AI 生成（spec v2.65.0 / plan v3.101.0）**——TABLE-29 `achievement_ledger` 的 `item_kind=CONCLUSION` 行改为由 data-service 汇总年度统计后调用 ai-service 生成，并在事务内按年度删除旧结论后重写；表结构不变，不新增表/实体/关系/索引。
+> v1.22.4 变更（2026-12-08 用户裁决）：**调整窗口评审进度改为真实四级审批流（spec v2.62.0 / plan v3.100.0）**——TABLE-25 `adjustment_window.review_stages_json` 元素新增 `stageOrder/reviewOpinion/operator` 并由应用层维护 `reviewStatus/reviewTime`；`current_stage` 随通过/驳回推进；每次操作经网关 `POST /api/v1/suggestions/**` 审计日志留痕。不新增表/实体/关系/索引（YAGNI）。
+> v1.22.3 变更（2026-12-05 用户裁决）：`model_quota.used_tokens` 由“月度 Job 同步”改为“每次模型调用后实时同步当月累计”；`import_task.model_version` 由 AI 分析响应回填真实运行时模型名。示例数据仅补充 `target_company` 与 `achievement_ledger`，表结构不变。
 
 ---
 
@@ -25,9 +31,9 @@ tags: ["人才智库", "数据库设计", "MySQL", "数据模型", "追溯矩阵
 | 状态 | 已确认（结构化设计总结草案经用户确认后生成正式版） |
 | 作者 | 数据库架构师（AI）产出，用户逐轮交互裁决确认（Q1~Q7 与草案确认均有交互记录） |
 | 日期 | 2026-11-24 |
-| 关联需求文档版本 | `spec.md` v2.26.0（confirmed，2026-12-01）；`plan.md` v3.45.0（架构上下文） |
+| 关联需求文档版本 | `spec.md` v2.67.0（confirmed，2026-12-08）；`plan.md` v3.102.1（架构上下文） |
 | 收敛过程 | 3 轮交互：R1 前置确认与候选实体识别；R2 判重/对齐/生命周期/索引依据裁决（Q5~Q7）；R3 结构化设计总结草案确认 |
-| 变更记录 | v1.21.0（2026-12-03）：**抽取标签保留原文依据与 AI 信号（用户裁决，spec v2.26 / plan v3.53）**——TABLE-19 `job_tag` 新增 `evidence_text`（VARCHAR(500)，JD 原文依据，原始标签为空）/`ai_signal`（TINYINT(1)，AI 相关信号 0/1，原始标签默认 0）；新增 CK-30（仅 0/1 且 1 仅限 EXTRACTED）；表/实体/关系/索引计数不变。v1.20.0（2026-12-01）：**A~G 来源表字段全量支持（用户裁决，spec v2.26 / plan v3.45）**——①`company` 新增 `company_intro`（TEXT）/`company_scale`/`company_address`（公司简介/规模/地址，企业维度原文保留）；②`job_record` 新增 `job_status`/`job_tags`/`department`/`subordinate_count`/`related_company_name`/`hr_agency_info`/`hr_agency_cert`/`agency_relation_cert`（岗位维度原文保留，均 NULL）；③标准字典 15→32 项，A~G 全部字段可映射入库（此前"未建模字段不入库"口径废止）；表/实体/关系/索引计数不变。v1.19.0（2026-12-01）：**课程更新提示转建议（用户裁决，spec v2.25）**——TABLE-24 `source_type` 取值补充 `COURSE_UPDATE`（课程更新提示生成课程内容类建议），字段类型/长度与 CHECK 约束不变，表/实体/关系/索引计数不变。v1.18.0（2026-11-30）：**课程附件落库（用户裁决）**——新增 TABLE-47 `course_attachment`（ENTITY-44、REL-25、INDEX-44），承载课程大纲/教学单元文档等课程附件元数据（原文件名/存储名/存储路径/大小/上传时间），文件本体存本地磁盘（AD-07）；项目资源及其下载仍不实现（GAP-07）。计数：29→**30 实体**、17→**18 关系**、30→**31 张有效表**。v1.17.0（2026-11-30）：**多来源导入字段映射（用户裁决）**——①job_record 新增 `contact_name`/`contact_phone`（D 表联系人/联系电话可入库，导入原文保留）；②明确 A~G 七张来源表共用标准字段、按来源表标识选择映射模板；③未建模字段（公司简介/公司规模/公司地址、关联公司名称、所属部门、下属人数、职位状态、人力资源机构/认证/代招关系）不入库；④F 表代招关系不影响企业主体归属；表/实体/关系计数不变。v1.16.0（2026-11-27）：**表数量三次压缩（C2~C5，用户裁决）**——①`job_family_correction` 并入 `quality_process_log`（issue_type=CORRECTION + ref_job_id + payload_json；删 TABLE-17/ENTITY-29/FK-09/REL-18）；②`review_opinion` 并入 `report.review_opinions_json`（删 TABLE-28/ENTITY-25/FK-19/REL-16），并补 `report.review_progress_json` 承载四级流程/专家人数/意见截止/查看情况；③`annual_key_conclusion` 并入 `achievement_ledger`（item_kind=ACHIEVEMENT/CONCLUSION；删 TABLE-30/ENTITY-27）；④`tag_pending_item` 并入 `tag_change_log`（change_type=SUGGESTION/SUGGESTION_IGNORED + item_status；删 TABLE-23/ENTITY-20）。计数：33→**29 实体**、19→**17 关系**、34→**30 表**；验收行为不变（AC-13/63/61/64/07），编号留空不重排。v1.15.0（2026-11-27）：**表数量二次压缩（C1，用户裁决）**——`model_route_policy` 并入 `model_config`（新增 `route_role`/`route_trigger_json`/`route_enabled`，CK-27；删 TABLE-09/ENTITY-07/FK-14/15）；主备唯一性与启停由应用层校验，回落/切回留痕仍写操作日志（AC-70）；REQ-68 业务行为不变。计数：34→**33 实体**、关系保持 **19**（REL-17 仍覆盖配额/调用诊断）、35→**34 表**；编号留空不重排。v1.14.0（2026-11-27）：**表数量压缩（方案 B，用户裁决）**——①`role` 改代码常量（删 TABLE-02/ENTITY-02/FK-01/REL-01，新增 CK-23）；②`login_audit` 并入 `operation_log`（新增 log_type/account_name/login_result/client_info，account_id/employee_no 放宽可空；删 TABLE-07/ENTITY-05，INDEX-25 改指 operation_log）；③`std_tag_sync`+`industry_tag_sync` → `tag_sync(tag_kind)`（ENTITY-33 扩展，删 TABLE-36/ENTITY-34）；④两张技能点标签链 → `skill_point_tag_link`（TABLE-37 吸收 TABLE-38，删 REL-14/FK-24/25）；⑤`collect_run` 并入 `import_task`（新增 collect_task_id/fetched_bytes/collect_status，删 TABLE-42/ENTITY-38/REL-23/LR-07）；⑥`field_mapping` 并入 `import_task.mapping_json`（+version 乐观锁，删 TABLE-14/ENTITY-12/FK-06/INDEX-10）；⑦`review_progress` 并入 `adjustment_window.review_stages_json`（删 TABLE-26/ENTITY-23/FK-18）。计数：42→**35 表**、40→**34 实体**、22→**19 关系**；表/实体编号留空不重排。v1.13.0（2026-11-27）：**按标准 AI 提示词对齐（spec v2.24）**——①job_record 新增标准字典原文保留字段：age_requirement/language_requirement/job_type/major_requirement/gender_requirement/recruitment_req（均 NULL）；②标准字段别名：industry→industry_category、salary→salary_raw、workLocation→work_city、jd→job_text；③建议类型 COURSE_ADJUST→**COURSE_CONTENT（课程内容）**；④H-19 更新（行业文件优先、技能不映射），新增 H-21（标准提示词契约适配），计数不变。v1.12.0（2026-11-27）：**冗余表清理与口径收敛（spec v2.23）**——①删除 `field_mapping_cache`（ENTITY-13/TABLE-15/UQ-03/INDEX-11）：映射缓存统一走 Redis；②删除 `account_data_scope`（TABLE-05/REL-03/FK-04）：数据范围收敛为全校/只读汇总/全系统，取消“指定专业数据”；③删除 `permission`/`role_permission`（ENTITY-03/TABLE-03/04/REL-02/FK-02/03）：权限点与角色授权改为代码常量、矩阵只读；④计数 42 实体/24 关系/46 表 → **40 实体/22 关系/42 表（含 2 张关联表）**；⑤CK-03/DataScope 去 MAJOR，新增 H-20/R-DB-07。v1.11.1（2026-11-27）：**导入来源字段口径（spec v2.22.1）**——①job_record.skill_requirement 改为可空（无则由 AI 从岗位描述抽取）；②job_record.industry_category 改为可空并按 `company.industry` 回填（企业行业未确认不入正式表）；③新增 H-19（行业来源/技能可选）；④修正 INDEX-02 字段名 city→work_city。v1.11（2026-11-26）：**收尾口径冻结同步 spec v2.22 / plan v3.19**——①**删除 sys_param**（ENTITY-28/TABLE-31/UQ-08/H-07 废止）：参数配置改为系统内页面经 Nacos OpenAPI 读写（AD-17），不建通用参数表；②新增**人才需求预测结果表** prediction_result（ENTITY-43/TABLE-46、INDEX-41，REQ-72/AC-98）：预测值/趋势方向/增长提示/MAPE/模型版本/生成时间/筛选与周期；③补枚举 PredictionModelType/PredictionPeriodType/TrendDirection；④质量评分分母更新为正式表全部记录（H-11）；⑤目标企业清单改为全量替换、历史版本不留存（H-15）；⑥OPEN-DB-02/03/04 关闭、OPEN-03 冻结关闭；⑦计数保持 42 实体/24 关系/46 表（删 1 加 1）；⑧H-12 手工补录批次按日聚合（OPEN-DB-05 关闭）；⑨任务调度/备份恢复为占位权限点（17 项不变、无功能入口）。v1.10（2026-11-26）：**全量对齐 spec v2.21**——①**软数智云标记改为企业级**：从 job_record 移至 company（REQ-56/术语表），新增 CK-16；②新增**目标企业清单表** target_company（TABLE-45，REQ-31/GAP-03）；③采集/清洗表编号冲突修正并纳入实体清单：collect_task/collect_run/clean_rule/quality_process_log → TABLE-41~44、ENTITY-37~40；④复核单补 ENTITY-42/CK-17/FK-26~27；⑤新增 UQ-12、INDEX-37~40、CK-18；⑥枚举补 RoleCode/AiCollabType/Approval*/Collect*/IssueType/ReportFormat；⑦更新 H-03/H-07/H-11/H-12，新增 H-14~H-16、OPEN-DB-02~04、CF-06~07；⑧计数修正为 42 实体/24 关系/46 表；⑨分库命名 curriculum-service。v1.9（2026-11-26）：看板岗位需求明细口径同步（spec v2.20）——改名「岗位需求明细」、全部聚合岗位按需求量降序、不做紧缺指数/状态（仅看板范围）；INDEX-06/P-06 索引说明同步（无表结构变更）。v1.8（2026-11-26）：AI 协同岗位结构卡口径同步（spec v2.19）——job_record 新增 `ai_collab_type`（AI 应用开发/AI 辅助测试·运维；AI_COLLAB 打标同时输出，非协同为 NULL，INV-04 禁人工修正）；新增 CK-15；BR-02 补子类。v1.2（2026-11-24）：job_record 扩展岗位属性（用户裁决）——新增所在区域 district、工作地址 work_address、学历要求 education_requirement、工作年限 work_experience、福利 benefits（均非必填可空，导入原文保留）；salary_raw/job_text 说明文案对齐"待遇/岗位描述"。v1.1（2026-11-24）：系统账号表修订（用户裁决）——表名 account→sys_account；新增 account_name 为登录凭证（唯一）；工号/统一认证账号仅展示（撤销唯一约束）；密码字段=password_hash；login_audit 增记登录尝试账号名（未知账号登录失败 account_id 为 NULL）；新增 H-13、CF-05 |
+| 变更记录 | v1.22.1（2026-12-04）：**OPEN-DB-01 关闭与 NFR-01 口径更新**——本机实测 MySQL 8.0.43，CHECK 约束可用；字符集确定 utf8mb4_0900_ai_ci；NFR-01 改为系统内实时统计口径。v1.22.0（2026-12-04）：**课程更新任务与技能点版本标记（spec v2.59.0 / plan v3.91.0）**——①TABLE-34 `skill_point` 新增 `added_version`（VARCHAR(32)，技能点新增所属课程体系版本，供课程体系概览统计本版新增技能点）；②新增 TABLE-49 `course_update_task`（ENTITY-45、REL-26、INDEX-45），承载课程详情"发起课程更新"任务：更新类型（COURSE_CONTENT/SKILL_POINT/PRACTICE_PROJECT）、期望完成时间、更新说明与状态；表/实体/关系计数各 +1；③依据版本升级至 spec v2.59.0 / plan v3.91.0，阶段边界改为实现基线。v1.21.0（2026-12-03）：**抽取标签保留原文依据与 AI 信号（用户裁决，spec v2.26 / plan v3.53）**——TABLE-19 `job_tag` 新增 `evidence_text`（VARCHAR(500)，JD 原文依据，原始标签为空）/`ai_signal`（TINYINT(1)，AI 相关信号 0/1，原始标签默认 0）；新增 CK-30（仅 0/1 且 1 仅限 EXTRACTED）；表/实体/关系/索引计数不变。v1.20.0（2026-12-01）：**A~G 来源表字段全量支持（用户裁决，spec v2.26 / plan v3.45）**——①`company` 新增 `company_intro`（TEXT）/`company_scale`/`company_address`（公司简介/规模/地址，企业维度原文保留）；②`job_record` 新增 `job_status`/`job_tags`/`department`/`subordinate_count`/`related_company_name`/`hr_agency_info`/`hr_agency_cert`/`agency_relation_cert`（岗位维度原文保留，均 NULL）；③标准字典 15→32 项，A~G 全部字段可映射入库（此前"未建模字段不入库"口径废止）；表/实体/关系/索引计数不变。v1.19.0（2026-12-01）：**课程更新提示转建议（用户裁决，spec v2.25）**——TABLE-24 `source_type` 取值补充 `COURSE_UPDATE`（课程更新提示生成课程内容类建议），字段类型/长度与 CHECK 约束不变，表/实体/关系/索引计数不变。v1.18.0（2026-11-30）：**课程附件落库（用户裁决）**——新增 TABLE-47 `course_attachment`（ENTITY-44、REL-25、INDEX-44），承载课程大纲/教学单元文档等课程附件元数据（原文件名/存储名/存储路径/大小/上传时间），文件本体存本地磁盘（AD-07）；项目资源及其下载仍不实现（GAP-07）。计数：29→**30 实体**、17→**18 关系**、30→**31 张有效表**。v1.17.0（2026-11-30）：**多来源导入字段映射（用户裁决）**——①job_record 新增 `contact_name`/`contact_phone`（D 表联系人/联系电话可入库，导入原文保留）；②明确 A~G 七张来源表共用标准字段、按来源表标识选择映射模板；③未建模字段（公司简介/公司规模/公司地址、关联公司名称、所属部门、下属人数、职位状态、人力资源机构/认证/代招关系）不入库；④F 表代招关系不影响企业主体归属；表/实体/关系计数不变。v1.16.0（2026-11-27）：**表数量三次压缩（C2~C5，用户裁决）**——①`job_family_correction` 并入 `quality_process_log`（issue_type=CORRECTION + ref_job_id + payload_json；删 TABLE-17/ENTITY-29/FK-09/REL-18）；②`review_opinion` 并入 `report.review_opinions_json`（删 TABLE-28/ENTITY-25/FK-19/REL-16），并补 `report.review_progress_json` 承载四级流程/专家人数/意见截止/查看情况；③`annual_key_conclusion` 并入 `achievement_ledger`（item_kind=ACHIEVEMENT/CONCLUSION；删 TABLE-30/ENTITY-27）；④`tag_pending_item` 并入 `tag_change_log`（change_type=SUGGESTION/SUGGESTION_IGNORED + item_status；删 TABLE-23/ENTITY-20）。计数：33→**29 实体**、19→**17 关系**、34→**30 表**；验收行为不变（AC-13/63/61/64/07），编号留空不重排。v1.15.0（2026-11-27）：**表数量二次压缩（C1，用户裁决）**——`model_route_policy` 并入 `model_config`（新增 `route_role`/`route_trigger_json`/`route_enabled`，CK-27；删 TABLE-09/ENTITY-07/FK-14/15）；主备唯一性与启停由应用层校验，回落/切回留痕仍写操作日志（AC-70）；REQ-68 业务行为不变。计数：34→**33 实体**、关系保持 **19**（REL-17 仍覆盖配额/调用诊断）、35→**34 表**；编号留空不重排。v1.14.0（2026-11-27）：**表数量压缩（方案 B，用户裁决）**——①`role` 改代码常量（删 TABLE-02/ENTITY-02/FK-01/REL-01，新增 CK-23）；②`login_audit` 并入 `operation_log`（新增 log_type/account_name/login_result/client_info，account_id/employee_no 放宽可空；删 TABLE-07/ENTITY-05，INDEX-25 改指 operation_log）；③`std_tag_sync`+`industry_tag_sync` → `tag_sync(tag_kind)`（ENTITY-33 扩展，删 TABLE-36/ENTITY-34）；④两张技能点标签链 → `skill_point_tag_link`（TABLE-37 吸收 TABLE-38，删 REL-14/FK-24/25）；⑤`collect_run` 并入 `import_task`（新增 collect_task_id/fetched_bytes/collect_status，删 TABLE-42/ENTITY-38/REL-23/LR-07）；⑥`field_mapping` 并入 `import_task.mapping_json`（+version 乐观锁，删 TABLE-14/ENTITY-12/FK-06/INDEX-10）；⑦`review_progress` 并入 `adjustment_window.review_stages_json`（删 TABLE-26/ENTITY-23/FK-18）。计数：42→**35 表**、40→**34 实体**、22→**19 关系**；表/实体编号留空不重排。v1.13.0（2026-11-27）：**按标准 AI 提示词对齐（spec v2.24）**——①job_record 新增标准字典原文保留字段：age_requirement/language_requirement/job_type/major_requirement/gender_requirement/recruitment_req（均 NULL）；②标准字段别名：industry→industry_category、salary→salary_raw、workLocation→work_city、jd→job_text；③建议类型 COURSE_ADJUST→**COURSE_CONTENT（课程内容）**；④H-19 更新（行业文件优先、技能不映射），新增 H-21（标准提示词契约适配），计数不变。v1.12.0（2026-11-27）：**冗余表清理与口径收敛（spec v2.23）**——①删除 `field_mapping_cache`（ENTITY-13/TABLE-15/UQ-03/INDEX-11）：映射缓存统一走 Redis；②删除 `account_data_scope`（TABLE-05/REL-03/FK-04）：数据范围收敛为全校/只读汇总/全系统，取消“指定专业数据”；③删除 `permission`/`role_permission`（ENTITY-03/TABLE-03/04/REL-02/FK-02/03）：权限点与角色授权改为代码常量、矩阵只读；④计数 42 实体/24 关系/46 表 → **40 实体/22 关系/42 表（含 2 张关联表）**；⑤CK-03/DataScope 去 MAJOR，新增 H-20/R-DB-07。v1.11.1（2026-11-27）：**导入来源字段口径（spec v2.22.1）**——①job_record.skill_requirement 改为可空（无则由 AI 从岗位描述抽取）；②job_record.industry_category 改为可空并按 `company.industry` 回填（企业行业未确认不入正式表）；③新增 H-19（行业来源/技能可选）；④修正 INDEX-02 字段名 city→work_city。v1.11（2026-11-26）：**收尾口径冻结同步 spec v2.22 / plan v3.19**——①**删除 sys_param**（ENTITY-28/TABLE-31/UQ-08/H-07 废止）：参数配置改为系统内页面经 Nacos OpenAPI 读写（AD-17），不建通用参数表；②新增**人才需求预测结果表** prediction_result（ENTITY-43/TABLE-46、INDEX-41，REQ-72/AC-98）：预测值/趋势方向/增长提示/MAPE/模型版本/生成时间/筛选与周期；③补枚举 PredictionModelType/PredictionPeriodType/TrendDirection；④质量评分分母更新为正式表全部记录（H-11）；⑤目标企业清单改为全量替换、历史版本不留存（H-15）；⑥OPEN-DB-02/03/04 关闭、OPEN-03 冻结关闭；⑦计数保持 42 实体/24 关系/46 表（删 1 加 1）；⑧H-12 手工补录批次按日聚合（OPEN-DB-05 关闭）；⑨任务调度/备份恢复为占位权限点（17 项不变、无功能入口）。v1.10（2026-11-26）：**全量对齐 spec v2.21**——①**软数智云标记改为企业级**：从 job_record 移至 company（REQ-56/术语表），新增 CK-16；②新增**目标企业清单表** target_company（TABLE-45，REQ-31/GAP-03）；③采集/清洗表编号冲突修正并纳入实体清单：collect_task/collect_run/clean_rule/quality_process_log → TABLE-41~44、ENTITY-37~40；④复核单补 ENTITY-42/CK-17/FK-26~27；⑤新增 UQ-12、INDEX-37~40、CK-18；⑥枚举补 RoleCode/AiCollabType/Approval*/Collect*/IssueType/ReportFormat；⑦更新 H-03/H-07/H-11/H-12，新增 H-14~H-16、OPEN-DB-02~04、CF-06~07；⑧计数修正为 42 实体/24 关系/46 表；⑨分库命名 curriculum-service。v1.9（2026-11-26）：看板岗位需求明细口径同步（spec v2.20）——改名「岗位需求明细」、全部聚合岗位按需求量降序、不做紧缺指数/状态（仅看板范围）；INDEX-06/P-06 索引说明同步（无表结构变更）。v1.8（2026-11-26）：AI 协同岗位结构卡口径同步（spec v2.19）——job_record 新增 `ai_collab_type`（AI 应用开发/AI 辅助测试·运维；AI_COLLAB 打标同时输出，非协同为 NULL，INV-04 禁人工修正）；新增 CK-15；BR-02 补子类。v1.2（2026-11-24）：job_record 扩展岗位属性（用户裁决）——新增所在区域 district、工作地址 work_address、学历要求 education_requirement、工作年限 work_experience、福利 benefits（均非必填可空，导入原文保留）；salary_raw/job_text 说明文案对齐"待遇/岗位描述"。v1.1（2026-11-24）：系统账号表修订（用户裁决）——表名 account→sys_account；新增 account_name 为登录凭证（唯一）；工号/统一认证账号仅展示（撤销唯一约束）；密码字段=password_hash；login_audit 增记登录尝试账号名（未知账号登录失败 account_id 为 NULL）；新增 H-13、CF-05 |
 
 ---
 
@@ -35,14 +41,14 @@ tags: ["人才智库", "数据库设计", "MySQL", "数据模型", "追溯矩阵
 
 ### 2.1 业务背景概述
 
-系统导入长三角软件与信息技术产业的招聘数据（企业/岗位/招聘需求/技能要求，约 124 万条记录量级，NFR-01 口径待复核），经异步 AI 打标后支撑产业数据看板统计、岗位与技能分析、专业调整建议生成与课程体系维护，形成"外部岗位数据 → 导入与智能标注 → 多维统计 → 专业调整建议 → 课程优化"的业务闭环（spec §1）。
+系统导入长三角软件与信息技术产业的招聘数据（企业/岗位/招聘需求/技能要求，量级以系统内实时统计为准，NFR-01），经异步 AI 打标后支撑产业数据看板统计、岗位与技能分析、专业调整建议生成与课程体系维护，形成"外部岗位数据 → 导入与智能标注 → 多维统计 → 专业调整建议 → 课程优化"的业务闭环（spec §1）。
 
 ### 2.2 设计目标与原则
 
 1. **需求一致性**：全部实体/关系/约束可追溯至 `spec.md` 的 REQ/INV/AC/NFR 编号；不发明业务规则（constitution §7）。
 2. **分域自治**：按微服务边界拆分为 4 个独立数据库（用户裁决 Q1），跨库不建外键、不 Join，一致性经 RocketMQ 事件与 OpenFeign 读取保障（plan.md AD-09）。
 3. **完整性优先**：单库内启用主键/唯一/检查/外键全套约束（用户裁决 Q2）；业务不变量（INV-01~10）以约束 + 写入口隔离 + 审计三层落实。
-4. **极简**：仅建模本期 In Scope（spec §4.1）；后续迭代裁剪项（JSON 导入、审批流、导出、数据源配置等）不建表（YAGNI）。
+4. **极简**：仅建模本期 In Scope（spec §4.1）；后续迭代裁剪项（JSON 导入、课程更新审批流、导出、数据源配置等）不建表（YAGNI）。
 5. **诚实标注**：所有推断项显式标注 `归纳` / `假设` / `待确认`，不伪确定。
 
 ---
@@ -101,9 +107,9 @@ tags: ["人才智库", "数据库设计", "MySQL", "数据模型", "追溯矩阵
 | --- | --- | --- |
 | 数据库类型 | 关系型 | 用户裁决 Q1（plan.md"用户指定"） |
 | 引擎/方言 | MySQL（InnoDB） | 用户裁决 Q1 |
-| 版本 | MySQL 8.0.x（minor 版本待确认，见 OPEN-DB-01） | 用户裁决 Q1 |
+| 版本 | MySQL 8.0.43（2026-12-04 本机实测确认） | 用户裁决 Q1 |
 | 分库边界 | 4 个独立库：user_db（账号审计域）/ ai_db（模型调用域）/ data_db（导入分析域）/ curriculum_db（课程对齐域），一一对应 user/ai/data/curriculum 四服务（curriculum-service） | 用户裁决 Q1、plan.md |
-| 适配约束 | ①跨库禁 Join、禁跨库 FK，跨库仅 RocketMQ 事件 / OpenFeign / 网关三通道；②CHECK 约束需 MySQL ≥ 8.0.16（OPEN-DB-01 与此关联）；③统一 utf8mb4 字符集；④统计口径统一出口在 data-service | plan.md AD-09、Q1 |
+| 适配约束 | ①跨库禁 Join、禁跨库 FK，跨库仅 RocketMQ 事件 / OpenFeign / 网关三通道；②CHECK 约束需 MySQL ≥ 8.0.16（实测 8.0.43 已满足）；③统一 utf8mb4 字符集；④统计口径统一出口在 data-service | plan.md AD-09、Q1 |
 | 已知影响 | 跨库引用（如建议→课程体系）只能以逻辑外键 + 应用层校验保障，存在最终一致窗口（详见 §7.3、§11） | 归纳 |
 
 ---
@@ -206,6 +212,7 @@ erDiagram
 | ENTITY-42 | 关键操作复核单 | key_operation_approval（TABLE-05A） | user_db | REQ-74、AC-92 |
 | ENTITY-43 | 人才需求预测结果 | prediction_result（TABLE-46） | data_db | REQ-72、AC-98（v1.11） |
 | ENTITY-44 | 课程附件 | course_attachment（TABLE-47） | curriculum_db | REQ-27、AC-32（v1.18） |
+| ENTITY-45 | 课程更新任务 | course_update_task（TABLE-49） | curriculum_db | REQ-17、AC-22（v1.22） |
 
 ### 5.3 实体关系清单（REL-*）
 
@@ -236,6 +243,7 @@ erDiagram
 | ~~REL-23~~ | ~~采集执行记录 → 导入任务~~（**已废止，v1.14**） | — | 执行记录已并入 import_task，无需逻辑外键 | REQ-75、AC-93 |
 | REL-24 | 清洗规则 → 质量处理台账 | 1:N | 逻辑外键 LR-08（存 rule_code 快照，台账只读留存） | REQ-76、AC-94 |
 | REL-25 | 课程 → 课程附件 | 1:N | FK（course_attachment.course_id） | REQ-27、AC-32（v1.18） |
+| REL-26 | 课程 → 课程更新任务 | 1:N | FK（course_update_task.course_id） | REQ-17、AC-22（v1.22） |
 
 ---
 
@@ -259,7 +267,7 @@ erDiagram
 | data_scope | VARCHAR(32) | NOT NULL, CK-03 | — | 数据范围枚举（见 §8） | REQ-63 |
 | permission_note | VARCHAR(255) | NULL | NULL | 权限说明 | REQ-02 |
 | status | VARCHAR(16) | NOT NULL, CK-02 | 'ACTIVE' | 启用/停用（维护期操作字段，非创建字段） | REQ-02 |
-| password_hash | VARCHAR(255) | NOT NULL | — | 密码字段（哈希存储；8 位以上含字母数字，应用层校验；修改后重新登录） | REQ-01/02 |
+| password_hash | VARCHAR(255) | NOT NULL | — | 密码字段（哈希存储；6 位以上，可纯数字或纯字母，应用层校验；修改后重新登录） | REQ-01/02 |
 | last_login_at | DATETIME | NULL | NULL | 最近登录时间 | REQ-64 |
 
 #### ~~TABLE-02 role（角色，ENTITY-02）~~ —— 已废止（v1.14）
@@ -345,7 +353,7 @@ erDiagram
 | model_id | BIGINT UNSIGNED | NOT NULL, FK-16 → model_config | — | 模型 | REQ-69 |
 | quota_month | CHAR(7) | NOT NULL | — | 配额月份（YYYY-MM） | REQ-69 |
 | monthly_token_quota | BIGINT | NOT NULL | — | 月度 token 配额 | REQ-69 |
-| used_tokens | BIGINT | NOT NULL | 0 | 已用量 | REQ-69 |
+| used_tokens | BIGINT | NOT NULL | 0 | 已用量（每次模型调用后实时同步当月累计） | REQ-69（v1.22.3） |
 | alert_threshold_pct | DECIMAL(5,2) | NOT NULL | 80.00 | 预警阈值（%） | REQ-69 |
 | notify_method | VARCHAR(16) | NOT NULL | — | 通知方式：IN_APP / EMAIL | REQ-69 |
 
@@ -378,12 +386,17 @@ erDiagram
 | fetched_bytes | BIGINT | NULL | NULL | 采集拉取字节数 | REQ-75（v1.14） |
 | total_records | INT | NOT NULL | 0 | 总记录数 | REQ-06 |
 | status | VARCHAR(16) | NOT NULL, CK-01 | 'PENDING' | 五态状态机（§8） | REQ-06、v2.3 裁决 |
+| batch_status | VARCHAR(16) | NULL | NULL | 大文件分批状态 PENDING/RUNNING/COMPLETED/FAILED；NULL=未启用分批（≤50MB 同步解析） | NFR-09、AC-87（v1.23） |
+| batch_message | VARCHAR(500) | NULL | NULL | 分批处理诊断信息（失败原因显式保留） | INV-07、NFR-09（v1.23） |
 | confirmed_at | DATETIME | NULL | NULL | 人工确认完成时间（→已处理） | REQ-04 |
 | validated_at | DATETIME | NULL | NULL | 校验入库完成时间 | REQ-05 |
 | analyzed_at | DATETIME | NULL | NULL | 异步打标完成时间 | REQ-56 |
 | finished_at | DATETIME | NULL | NULL | 结束时间 | 归纳 |
 | analysis_duration_ms | INT | NULL | NULL | 自动分析耗时 | REQ-55 |
 | model_version | VARCHAR(64) | NULL | NULL | 分析模型版本 | REQ-55 |
+| ai_status | VARCHAR(16) | NULL | NULL | AI 分析状态（OK/UNAVAILABLE；未分析为 NULL） | REQ-06、AC-80（v1.22.2） |
+| ai_message | VARCHAR(300) | NULL | NULL | AI 分析不可用原因（显式提示，不伪造） | REQ-06、INV-07（v1.22.2） |
+| ai_analysis_json | JSON | NULL | NULL | AI 分析结构化结果（摘要/技能点/新兴技能/置信度） | REQ-06、AC-80（v1.22.2） |
 | queue_priority | VARCHAR(16) | NULL | NULL | 队列优先级 | REQ-55 |
 | mapping_json | JSON | NULL | NULL | 字段映射明细（fileHeader/targetField/confidencePct/aiSuggestionText/isConfirmed/mapSource；原 field_mapping 并入，v1.14） | REQ-04、AC-78 |
 | version | INT | NOT NULL | 1 | 乐观锁版本（映射确认等并发更新防护） | 归纳（v1.14） |
@@ -551,8 +564,10 @@ erDiagram
 | window_name | VARCHAR(128) | NOT NULL | — | 窗口名称 | REQ-49 |
 | start_date | DATE | NOT NULL | — | 起始时间 | REQ-49 |
 | end_date | DATE | NOT NULL | — | 截止时间 | REQ-49 |
-| current_stage | VARCHAR(32) | NULL | NULL | 当前评审阶段 | REQ-49 |
-| review_stages_json | JSON | NULL | NULL | 各级评审进度（reviewLevel/reviewStatus/reviewTime/owner/pendingCount；原 review_progress 并入，v1.14） | REQ-49、C-11 |
+| current_stage | VARCHAR(32) | NULL | NULL | 当前评审阶段；全部通过后为“评审完成” | REQ-49 |
+| review_stages_json | JSON | NULL | NULL | 各级评审进度（stageOrder/reviewLevel/reviewStatus/reviewTime/owner/pendingCount/reviewOpinion/operator；原 review_progress 并入，v1.14；v1.22.4 起由系统内审批动作维护） | REQ-49、C-11 |
+
+> **评审进度状态机（v1.22.4）**：阶段状态取值 `待评审/进行中/已通过/已驳回`；仅当前阶段可执行通过或驳回，驳回须填写意见；操作回写本 JSON 的 `reviewStatus/reviewTime/reviewOpinion/operator` 与 `current_stage`，操作审计由网关写入 `operation_log`（`POST /api/v1/suggestions/**` → “建议审阅确认”），不新增审批动作表。
 
 #### ~~TABLE-26 review_progress（评审进度，ENTITY-23，展示性）~~ —— 已废止（v1.14）
 
@@ -572,8 +587,18 @@ erDiagram
 | cover_period | VARCHAR(64) | NULL | NULL | 覆盖周期 | REQ-26 |
 | page_count | INT | NULL | NULL | 页数 | REQ-26 |
 | object_key | VARCHAR(255) | NULL | NULL | 本地磁盘文件路径（文件） | 归纳 |
-| review_progress_json | JSON | NULL | NULL | 报告四级评审流程进度（reportReviewStage/reviewStatus/reviewTime/reviewer/expertCount/opinionDeadline/viewed；展示性，v1.16） | REQ-61、AC-63 |
+| review_progress_json | JSON | NULL | NULL | 报告四级评审流程进度（reportReviewStage/reviewStatus/reviewTime/reviewer/expertCount/opinionDeadline/viewed；真实审批流，报告创建时初始化，v1.22.6） | REQ-61、AC-63 |
 | review_opinions_json | JSON | NULL | NULL | 外部专家评审意见（expertName/opinionText/recordedAt；原 review_opinion 并入，v1.16） | REQ-61、AC-63 |
+
+#### TABLE-27A report_suggestion（报告-建议关联，v1.23）
+
+| 字段 | 类型 | 约束 | 默认 | 说明 | 来源 |
+| --- | --- | --- | --- | --- | --- |
+| report_id | BIGINT UNSIGNED | NOT NULL, FK → report | — | 报告主键 | REQ-47 |
+| suggestion_id | BIGINT UNSIGNED | NOT NULL, FK → adjustment_suggestion | — | 建议主键 | REQ-47 |
+| created_at | DATETIME | NOT NULL | CURRENT_TIMESTAMP | 关联时间 | 归纳 |
+
+> 唯一键 `(report_id, suggestion_id)` 防重复关联；报告编制时手动多选写入，建议清单按 `reportId` 过滤（REQ-47 补充口径，2026-12-05）。
 
 #### ~~TABLE-28 review_opinion（外部评审意见，ENTITY-25）~~ —— 已废止（v1.16）
 
@@ -595,6 +620,8 @@ erDiagram
 | conclusion_text | VARCHAR(500) | NULL | NULL | 关键结论（CONCLUSION 行必填） | REQ-59（v1.16） |
 | support_metric | VARCHAR(255) | NULL | NULL | 支撑指标（CONCLUSION 行） | REQ-59（v1.16） |
 | jump_ref | VARCHAR(255) | NULL | NULL | 分析依据跳转引用（CONCLUSION 行） | REQ-59（v1.16） |
+
+> **CONCLUSION 行生成口径（v1.22.5）**：由 `POST /api/v1/reports/annual-conclusions/generate` 汇总年度统计卡、成果台账、岗位需求 Top5 与技能热度 Top5 后调用 ai-service 生成 3~5 条；成功后事务内删除该年度旧 CONCLUSION 行并重写，失败保留旧数据。跳转引用限定 `/analysis`、`/reports`、`/suggestions`、`/courses`。
 
 #### ~~TABLE-30 annual_key_conclusion（年度关键结论，ENTITY-27）~~ —— 已废止（v1.16）
 
@@ -644,6 +671,7 @@ erDiagram
 | point_name | VARCHAR(128) | NOT NULL | — | 名称（必填） | REQ-18 |
 | ability_goal | VARCHAR(500) | NULL | NULL | 能力目标 | REQ-18 |
 | bloom_level | VARCHAR(16) | NULL, CK-13 | NULL | 布鲁姆认知层级 | REQ-18 |
+| added_version | VARCHAR(32) | NULL | NULL | 技能点新增所属课程体系版本（本版新增统计口径） | REQ-52（v1.22） |
 
 > 唯一约束 UQ-11 =（course_id, skill_point_code）。
 
@@ -760,6 +788,7 @@ erDiagram
 | INDEX-42 | idx_tag_sync_kind_name | tag_sync | (tag_kind, tag_name) | 普通 | 课程侧标签匹配与覆盖率过滤（v1.14） | REQ-53、AC-67 |
 | INDEX-43 | idx_ledger_job | quality_process_log | (ref_job_id, handled_at) | 普通 | 岗位族人工校正历史查询（v1.16） | REQ-11、AC-13 |
 | INDEX-44 | idx_attachment_course | course_attachment | (course_id, uploaded_at) | 普通 | 课程附件列表按课程倒序（v1.18，兼 FK-30） | REQ-27、AC-32 |
+| INDEX-45 | idx_course_update_task | course_update_task | (course_id, created_at) | 普通 | 课程更新任务列表按课程倒序（v1.22，兼 FK-31） | REQ-17、AC-22 |
 
 > 聚合重查询（P-06 岗位需求量聚合与排序、P-07 大范围热度趋势）先以实时 SQL + 上述索引承载；若 ≤3s 不达标，按 plan.md 启用汇总物化表兜底（H-08，非本期必建）。除上述索引与约束隐含索引（PK/FK 自动索引）外不建冗余索引（Q7：未覆盖查询路径不建索引）。
 
@@ -859,13 +888,29 @@ erDiagram
 
 > 预测为统计时序计算（ai-service，不调大模型）；本表只存结果与元数据，历史月度序列回查 job_record（有效职位口径）。数据不足时不写记录，由接口显式返回"数据不足"（AC-98）。
 
+### 6.11 课程更新任务表（v1.22 新增，REQ-17/AC-22）
+
+#### TABLE-49 course_update_task（课程更新任务，ENTITY-45）
+
+| 字段 | 类型 | 约束 | 默认 | 说明 | 来源 |
+| --- | --- | --- | --- | --- | --- |
+| course_id | BIGINT UNSIGNED | NOT NULL, FK-31 → course | — | 所属课程 | REQ-17、AC-22 |
+| update_type | VARCHAR(24) | NOT NULL, CK-31 | — | 更新类型（COURSE_CONTENT 课程内容更新 / SKILL_POINT 技能点更新 / PRACTICE_PROJECT 实践项目更新） | REQ-17、AC-22 |
+| expected_finish_date | DATE | NULL | NULL | 期望完成时间 | REQ-17、AC-22 |
+| update_note | VARCHAR(500) | NOT NULL | — | 更新说明（必填） | REQ-17、AC-22 |
+| status | VARCHAR(16) | NOT NULL, CK-31 | 'PENDING' | 任务状态（PENDING 待处理 / COMPLETED 已完成） | REQ-17、AC-22 |
+| created_at | DATETIME | NOT NULL | CURRENT_TIMESTAMP | 创建时间 | 归纳 |
+
+> 用途：课程详情"发起课程更新"生成的任务，在课程更新任务列表展示；不触发课程数据变更（INV-05 建议/任务与课程数据分离）。
+> 索引：`idx_course_update_task (course_id, created_at)`（INDEX-45）。
+
 ---
 
 ## 7. 数据完整性约束
 
 ### 7.1 主键约束
 
-全部 30 张有效表均有主键：业务字典表以业务编码列为主键（clean_rule）；其余以 `id BIGINT UNSIGNED AUTO_INCREMENT` 代理主键（来源：归纳）；关联表（TABLE-37）以组合列为主键。
+全部有效表均有主键：业务字典表以业务编码列为主键（clean_rule）；其余以 `id BIGINT UNSIGNED AUTO_INCREMENT` 代理主键（来源：归纳）；关联表（TABLE-37）以组合列为主键。
 
 ### 7.2 唯一约束（UQ-*）
 
@@ -916,6 +961,7 @@ erDiagram
 | FK-26/27 | key_operation_approval.submitter_id / reviewer_id → sys_account | REQ-74、AC-92 |
 | FK-28 | import_task.collect_task_id → collect_task（可空；原 collect_run 并入，v1.14） | REQ-75、AC-93 |
 | FK-29 | quality_process_log.ref_job_id → job_record（可空；岗位族校正留痕，v1.16） | REQ-11、AC-13 |
+| FK-31 | course_update_task.course_id → course（v1.22） | REQ-17、AC-22 |
 
 **逻辑外键（跨库禁 FK，替代机制与一致性风险）**
 
@@ -937,7 +983,7 @@ erDiagram
 | CK-01 | import_task.status | IN ('PENDING','PROCESSED','ANALYZING','COMPLETED','FAILED') | REQ-06 五态（v2.3） |
 | CK-02 | sys_account.status | IN ('ACTIVE','DISABLED') | REQ-02 |
 | CK-03 | sys_account.data_scope | IN ('SCHOOL','READONLY','ALL') | REQ-63（v2.23 取消 MAJOR） |
-| CK-04 | job_record.job_family | IS NULL OR IN ('SOFTWARE_RD','DATA_AI','TEST_OPS') | INV-02、REQ-11 |
+| CK-04 | job_record.job_family | IS NULL OR IN ('SOFTWARE_RD','DATA_AI','TEST_OPS','PRODUCT_DESIGN') | INV-02、REQ-11（v1.22 四类） |
 | CK-05 | job_record.duplicate_flag | IN (0,1)；且 duplicate_flag=1 时 duplicate_of_id IS NOT NULL | INV-01、Q3 |
 | CK-06 | job_record.duplicate_of_id | IS NULL OR <> id | Q3 |
 | CK-07 | job_record.ai_collab_flag | IN (0,1) | INV-04 |
@@ -964,6 +1010,7 @@ erDiagram
 | CK-28 | tag_change_log.item_status | IS NULL OR IN ('PENDING','PROCESSED','IGNORED')；change_type 以 SUGGESTION 开头时非空 | REQ-07（v1.16） |
 | CK-29 | achievement_ledger.item_kind 与行字段 | item_kind IN ('ACHIEVEMENT','CONCLUSION')；ACHIEVEMENT 行 category/achievement_name 非空；CONCLUSION 行 conclusion_text 非空 | REQ-59/62（v1.16） |
 | CK-30 | job_tag.ai_signal | IN (0,1)；ai_signal=1 仅允许 tag_source='EXTRACTED' | REQ-09（v1.21） |
+| CK-31 | course_update_task.update_type / status | update_type IN ('COURSE_CONTENT','SKILL_POINT','PRACTICE_PROJECT')；status IN ('PENDING','COMPLETED') | REQ-17、AC-22（v1.22） |
 
 ### 7.5 业务规则约束（写入口隔离 + 流程约束，非 DDL 可表达）
 
@@ -979,7 +1026,7 @@ erDiagram
 | BR-08 | 标注完成前不计入标注依赖统计 | 统计过滤 labeling_status=COMPLETED（INV-09 口径注释） | INV-09 |
 | BR-09 | 脱敏入库 | 导入字段白名单（仅岗位与技能分析字段），禁个人联系方式/简历原文 | REQ-03/70 |
 | BR-10 | 导入任务串行 | Redis 锁 + 消费并发=1（plan.md） | NFR-11 |
-| BR-11 | 密码策略 8 位以上含字母数字 | 应用层边界校验 | REQ-02 |
+| BR-11 | 密码策略 6 位以上（可纯数字/纯字母） | 应用层边界校验 | REQ-02 |
 
 ### 7.6 触发器说明
 
@@ -1050,7 +1097,7 @@ erDiagram
 | 金额 | 月薪 `DECIMAL(10,2)` 元/月，标准化失败为 NULL（原文存 salary_raw） | REQ-06、H-05 |
 | 百分比/指数 | 置信度、热度、紧缺指数、进度均 0-100（`DECIMAL(5,2)` 或整数） | REQ-20/04 |
 | JSON 列 | raw_payload_json / syllabus_json / trigger_condition_json / payload_json / mapping_payload_json / data_tags_json / **import_task.mapping_json / adjustment_window.review_stages_json / model_config.route_trigger_json / report.review_progress_json / report.review_opinions_json / tag_change_log.payload_json / quality_process_log.payload_json**：UTF-8 JSON | 归纳、v1.14~v1.16 新增 |
-| 字符集 | utf8mb4（排序规则 utf8mb4_0900_ai_ci 或等价，随 minor 版本确认，OPEN-DB-01） | 归纳 |
+| 字符集 | utf8mb4（utf8mb4_0900_ai_ci，MySQL 8.0.43） | 归纳 |
 | 脱敏规范 | 入库字段白名单：岗位名称、公司名称、城市/省份、行业、技能要求、发布日期、薪资、JD 文本；禁止个人联系方式、简历原文（REQ-70） | REQ-03/70 |
 | 岗位扩展属性 | job_record 的所在区域/工作地址/学历要求/工作年限/福利：可空、非必填，导入原文保留，暂不做枚举标准化（学历/年限后续如需统计再议标准化） | 用户裁决 |
 | 表命名 | 全小写蛇形，域内自解释（如 job_record、std_skill_tag）；关联表用 `A_B_link` 或语义命名 | 归纳 |
@@ -1063,7 +1110,7 @@ erDiagram
 | --- | --- | --- | --- |
 | 性能 | 看板筛选与图表加载 ≤3 秒 | P-01~P-12 索引；统计过滤统一口径（BR-07/08）；聚合重查询汇总物化兜底（H-08） | NFR-03 |
 | 性能 | 并发 ≤50 | 连接池容量与并发匹配（plan.md）；索引覆盖主查询避免全表扫描 | NFR-02 |
-| 数据量 | 招聘记录约 124 万、企业约 2.8 万（待复核） | 单表量级 MySQL 可承载；无需分区（极简） | NFR-01 |
+| 数据量 | 以系统内实时统计为准（企业/岗位去重口径） | 单表量级 MySQL 可承载；无需分区（极简） | NFR-01 |
 | 导入 | 3GB 上限/500MB 分批/分片上传/断点续传/不限时效/串行 | 文件存本地磁盘，DB 仅存元数据与批次状态（task 级，不建分片级表——极简） | NFR-06~11 |
 | 扩展性 | 标签分类可扩展 | category 独立字段（C-16 两维度），新增分类无需改表 | REQ-07 |
 | 扩展性 | 参数可维护 | 参数配置经 **Nacos OpenAPI** 在系统内维护（指定 namespace/group/DataId，发布即生效）；**不建 sys_param 表、不做 DB 双写**（AD-17） | REQ-63、AD-17（v2.22） |
@@ -1145,13 +1192,13 @@ erDiagram
 
 | 编号 | 内容 | 影响 | 后续条件 |
 | --- | --- | --- | --- |
-| OPEN-DB-01 | MySQL 8.x minor 版本（CHECK 约束需 ≥8.0.16） | CK-* 可执行性、字符集排序规则 | 部署环境确定后补录；若 <8.0.16，CHECK 退化为应用层校验 |
+| OPEN-DB-01 | ~~MySQL 8.x minor 版本（CHECK 约束需 ≥8.0.16）~~ | **已关闭（v1.22.1，2026-12-04 实测 MySQL 8.0.43）**：CHECK 约束可用，字符集用 utf8mb4_0900_ai_ci | 已回填 §2 与 §8 |
 | OPEN-DB-02 | ~~人才需求预测模型细则（REQ-72）待业务方补充~~ | **已关闭（v1.11）**：REQ-72 已细化为统计时序模型（移动平均/指数平滑/线性回归），结果表 prediction_result、验收 AC-98 | 已补充数据模型与追溯（TABLE-46） |
 | OPEN-DB-03 | ~~关键操作复核单/采集执行记录/质量处理台账的保留与清理周期 spec 未规定~~ | **已关闭（v1.11）**：均长期保留、不设自动清理（§10） | 已修订 §10 |
 | OPEN-DB-04 | ~~目标企业清单更新方式与历史版本留存未定~~ | **已关闭（v1.11）**：全量替换、历史版本不留存（v2.22 裁决） | 已修订 §10 与 TABLE-45 说明 |
 | OPEN-DB-05 | ~~手工补录为单条录入（plan `/records/manual`），无批次实体；REQ-36 覆盖区"手工补录批次数"口径未定~~ | **已关闭（v1.11）**：手工补录批次按日聚合（同一天计 1 个批次，记录数按条数）；不需新增表/字段 | 已同步 REQ-36/AC-38 与 T172 |
 | OPEN-03 | ~~可用性/容错 NFR（spec 原文待补充）~~ | **已冻结关闭（v2.22）**：按 INV-07 显式失败与重试、不承诺 SLA | 不再作为待补项 |
-| NFR-01 | 宣传口径数据量（124 万/2.8 万/27 城）待复核 | 性能验证基线 | 实时复核后校准 |
+| NFR-01 | ~~宣传口径数据量（124 万/2.8 万/27 城）待复核~~ | 性能验证基线 | **已确认（2026-12-04）**：改为系统内实时统计口径；124 万仅保留为性能测试合成基线 |
 
 ### 12.3 冲突（CF-*，保留双方说法）
 
@@ -1227,6 +1274,7 @@ erDiagram
 | ENTITY-35 / TABLE-39 course_change_log | REQ-16/17 |
 | ENTITY-36 / TABLE-40 update_hint | REQ-54、ASM-16 |
 | ENTITY-44 / TABLE-47 course_attachment | REQ-27、AC-32（v1.18） |
+| ENTITY-45 / TABLE-49 course_update_task | REQ-17、AC-22（v1.22） |
 | ENTITY-37 / TABLE-41 collect_task | REQ-75、AC-93 |
 | ~~ENTITY-38 / TABLE-42 collect_run~~ | **已废止（v1.14）**：执行记录并入 TABLE-12（REQ-75、AC-93） |
 | ENTITY-39 / TABLE-43 clean_rule | REQ-76、AC-94 |
@@ -1263,6 +1311,7 @@ erDiagram
 | REL-22 | REQ-75、AC-93（v1.14 执行记录并入任务表） |
 | ~~REL-23~~ | **已废止（v1.14）**：执行记录已并入 import_task |
 | REL-24 | REQ-76、AC-94（LR-08） |
+| REL-26 | REQ-17、AC-22（v1.22） |
 
 ### 13.3 CONSTRAINT-* → 来源
 
@@ -1291,7 +1340,7 @@ erDiagram
 | REL-15 | R-DB-01、LR-01 |
 | REL-19/REL-20 | R-DB-02、LR-03/04 |
 | REL-21~24 | LR-07/08 |
-| 全局 | OPEN-DB-01（CHECK 需 ≥8.0.16）、NFR-01 宣传口径待复核（不阻塞）、CF-02/03/04/05/06/07 |
+| 全局 | NFR-01 已改为实时统计、CF-02/03/04/05/06/07 |
 
 ---
 
@@ -1301,7 +1350,7 @@ erDiagram
 2. ~~spec §1 头注"技术方案见 plan.md（尚未编写）"更新为现行 plan.md v2.6（CF-03）。~~ **已完成（2026-11-26）**：spec 头注已修订（CF-03 随之关闭）。
 3. 若需"课程体系从现有版本复制创建"，先修订 spec REQ-16 再扩展建模（CF-04）。
 4. ~~spec REQ-02"账号标识=工号/统一认证账号"及"创建时不含独立账号字段"需同步为：登录凭证=account_name（唯一，含密码字段），工号/统一认证账号仅做展示（CF-05，用户裁决 2026-11-24）。~~ **已完成（2026-11-26）**：spec REQ-02 已同步至 v2.5（含密码创建入口=系统设置→新建系统账户，用户裁决 2026-11-26）。
-5. 本次 v1.13 已按 spec v2.24 / plan v3.21 完成标准提示词对齐核对（job_record 新增 6 个标准附加字段、字段别名适配、建议类型 COURSE_CONTENT、H-21）；剩余 OPEN-DB-01（MySQL minor 版本）待部署环境确定，NFR-01 宣传口径保留待复核（不阻塞）。
+5. 本次 v1.13 已按 spec v2.24 / plan v3.21 完成标准提示词对齐核对（job_record 新增 6 个标准附加字段、字段别名适配、建议类型 COURSE_CONTENT、H-21）；OPEN-DB-01 已于 v1.22.1 关闭（实测 MySQL 8.0.43），NFR-01 已改为实时统计。
 6. 本次 v1.14 的表数量压缩（方案 B，42→35）为**用户裁决**，仅调整物理承载（合并/常量化），不改变 REQ/AC 的业务行为；spec/plan 无需修订，编码前以本版 db-design 为准。
 7. 本次 v1.15 的二次压缩（C1，35→34，`model_route_policy` 并入 `model_config`）同为**用户裁决**；REQ-68/AC-70 行为不变，spec/plan 无需修订。
 8. 本次 v1.16 的三次压缩（C2~C5，34→30）同为**用户裁决**；AC-13/63/61/64/07 行为不变（专家评审仍为展示性、不做流程引擎），spec/plan 无需修订。

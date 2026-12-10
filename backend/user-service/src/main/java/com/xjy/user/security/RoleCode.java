@@ -1,7 +1,8 @@
 package com.xjy.user.security;
 
 /**
- * 六类角色编码（与 db-design CK-23 一致，角色为代码常量、不建角色表）。
+ * 七类角色编码（原六类 + 超级管理员；角色为代码常量、不建角色表）。
+ * 超级管理员拥有全部权限点，用于查看全部页面与功能（2026-12-04 用户裁决）。
  * Implements: db-design.md#§8 RoleCode、CK-23；spec.md#REQ-63。
  */
 public enum RoleCode {
@@ -11,7 +12,8 @@ public enum RoleCode {
     AUDITOR("审计员"),
     MAJOR_LEADER("专业负责人"),
     TEACHER("教师"),
-    DATA_ANALYST("数据分析员");
+    DATA_ANALYST("数据分析员"),
+    SUPER_ADMIN("超级管理员");
 
     private final String displayName;
 

@@ -79,10 +79,11 @@ export interface SuggestionList {
   items: SuggestionItem[]
 }
 
-/** 清单筛选：类型与状态代码，缺省=全部。 */
+/** 清单筛选：类型/状态代码与关联报告，缺省=全部。 */
 export interface SuggestionQuery {
   type?: string
   status?: string
+  reportId?: number
 }
 
 export interface SuggestionEvidence {
@@ -93,13 +94,25 @@ export interface SuggestionEvidence {
   confidence: number | null
 }
 
-/** 评审阶段（展示性，C-11）。 */
+/** 评审阶段：状态由系统内审批动作驱动（C-11，2026-12-08 修订）。 */
 export interface ReviewStage {
+  stageOrder: number
   reviewLevel: string
   reviewStatus: string
   reviewTime: string | null
   owner: string | null
   pendingCount: number | null
+  reviewOpinion: string | null
+  operator: string | null
+}
+
+/** 评审动作：通过 / 驳回（驳回须填写意见）。 */
+export type ReviewAction = 'APPROVE' | 'REJECT'
+
+export interface ReviewCommand {
+  stageOrder: number
+  action: ReviewAction
+  opinion: string
 }
 
 export interface AdjustmentWindow {
@@ -108,6 +121,12 @@ export interface AdjustmentWindow {
   endDate: string
   currentStage: string
   stages: ReviewStage[]
+}
+
+export interface AdjustmentWindowStartCommand {
+  windowName: string
+  startDate?: string
+  endDate?: string
 }
 
 /** 调整影响评估：学生/教师数无数据来源时为 null（不伪造）。 */
@@ -131,6 +150,9 @@ function listParams(query: SuggestionQuery): Record<string, string> {
   }
   if (query.status) {
     params.status = query.status
+  }
+  if (query.reportId) {
+    params.reportId = String(query.reportId)
   }
   return params
 }
@@ -168,6 +190,34 @@ export function fetchSuggestionEvidence(id: number): Promise<SuggestionEvidence>
 /** 调整窗口与评审进度：GET /suggestions/adjustment-window。 */
 export function fetchAdjustmentWindow(): Promise<AdjustmentWindow> {
   return request<AdjustmentWindow>({ url: '/suggestions/adjustment-window', method: 'get' })
+}
+
+/** 当前评审阶段通过/驳回：POST /suggestions/adjustment-window/review。 */
+export function submitWindowReview(command: ReviewCommand): Promise<AdjustmentWindow> {
+  return request<AdjustmentWindow>({
+    url: '/suggestions/adjustment-window/review',
+    method: 'post',
+    data: command
+  })
+}
+
+/** 重新发起调整建议评审：POST /suggestions/adjustment-window/restart。 */
+export function restartAdjustmentWindow(): Promise<AdjustmentWindow> {
+  return request<AdjustmentWindow>({
+    url: '/suggestions/adjustment-window/restart',
+    method: 'post'
+  })
+}
+
+/** 发起新的评审主题：POST /suggestions/adjustment-window/start。 */
+export function startAdjustmentWindow(
+  command: AdjustmentWindowStartCommand
+): Promise<AdjustmentWindow> {
+  return request<AdjustmentWindow>({
+    url: '/suggestions/adjustment-window/start',
+    method: 'post',
+    data: command
+  })
 }
 
 /** 调整影响评估：GET /suggestions/impact。 */

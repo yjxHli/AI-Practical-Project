@@ -73,8 +73,8 @@ class AccountServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"short1", "abcdefgh", "12345678"})
-    @DisplayName("AC-65 密码规则：不足 8 位或缺字母/数字显式拒绝")
+    @ValueSource(strings = {"12345", "abcde", ""})
+    @DisplayName("AC-65 密码规则：不足 6 位显式拒绝（纯数字/纯字母均可）")
     void ac65_weakPassword_rejected(String weakPassword) {
         assertThatThrownBy(() -> accountService.create(new AccountCreateCommand(
                 "张三", "zhangsan", weakPassword, "E001", "信息中心", "杭州",

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xjy.ai.model.AppliedModelConfig;
 import com.xjy.ai.model.ImportAnalysisResultVO;
+import com.xjy.ai.model.SkillTagMappingRequest;
 import com.xjy.ai.mq.TaggingModelClient;
 import com.xjy.ai.service.ModelRuntimeRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -101,6 +102,14 @@ public class ModelHttpClient implements TaggingModelClient {
             + "{\"mappings\":[{\"header\":\"\",\"targetField\":\"\",\"confidencePct\":0.0,"
             + "\"reason\":\"\"}]}。targetField 必须是给定字典中的字段键，无法匹配时为 null；"
             + "confidencePct 为 0~100 的置信度；reason 用 20 字以内说明判断依据；不得输出 JSON 之外的内容。";
+    private static final String SKILL_TAG_MAPPING_PROMPT = "你是岗位技能标签标准化映射器。输入包含待映射的"
+            + "原始技能标签（tagName、tagType、原文）与标准技能标签候选（id、tagName、tagCode、tagType）。"
+            + "为每个原始标签选择语义最接近的标准标签：仅当语义明确等价或高度相近时给出映射，"
+            + "否则 standardTagId 为 null，交由人工校正。standardTagId 只能使用候选中出现的 id，不得编造。"
+            + "confidence 为 0~1 的置信度（保留 2 位小数）；reason 用 20 字以内中文说明依据。"
+            + "必须覆盖所有输入 tagName。只输出 JSON："
+            + "{\"mappings\":[{\"tagName\":\"\",\"standardTagId\":null,\"confidence\":0.0,"
+            + "\"reason\":\"\"}]}，不得输出 JSON 之外的内容。";
     private static final String OVERVIEW_ANALYSIS_PROMPT = "你是招聘数据技能分析师。根据给定的岗位与技能统计"
             + "（有效岗位数、技能标签数、新增技能数、热门技能的热度指数与同比增速），输出结构化洞察："
             + "summary（80 字以内中文结论）；emergingSkills（从 topSkills 中挑选最多 4 个需求增长最快、"
@@ -112,6 +121,14 @@ public class ModelHttpClient implements TaggingModelClient {
             + "\"confidenceBenchmarkGapPp\":0.0,"
             + "\"skillChanges\":[{\"skillName\":\"\",\"growthPct\":0.0}]}，"
             + "不得输出 JSON 之外的内容。";
+
+    private static final String ANNUAL_CONCLUSION_PROMPT = "你是职业教育年度建设分析专家。"
+            + "根据给定的年度统计、成果台账、岗位需求 Top5 与技能热度 Top5，生成 3~5 条年度关键结论。"
+            + "每条必须包含：conclusion（40 字以内中文判断，必须基于输入数据，不得编造）；"
+            + "supportMetric（支撑指标，如“建议执行率 75.0%（3/4）”，必须引用输入中的真实数值）；"
+            + "jumpRef（查看分析依据的跳转路径，只能取 /analysis、/reports、/suggestions、/courses 之一）。"
+            + "只输出 JSON：{\"conclusions\":[{\"conclusion\":\"\",\"supportMetric\":\"\","
+            + "\"jumpRef\":\"/analysis\"}]}，不得输出 JSON 之外的内容。";
 
     private final RestTemplate restTemplate;
     private final ModelRuntimeRegistry runtimeRegistry;
@@ -276,6 +293,36 @@ public class ModelHttpClient implements TaggingModelClient {
     }
 
     /**
+     * 年度关键结论：将年度统计摘要交给外部大模型，解析 3~5 条结论；空结论或字段缺失显式失败。
+     */
+    public CallResult<List<AnnualConclusion>> generateAnnualConclusions(long modelId,
+                                                                        String dataSummary) {
+        Invocation invocation = invoke(modelId, "ANNUAL_CONCLUSION",
+                ANNUAL_CONCLUSION_PROMPT + "\n年度数据：" + safe(dataSummary));
+        AnnualConclusionOutput output = parse(invocation.output(), AnnualConclusionOutput.class,
+                modelId, "ANNUAL_CONCLUSION");
+        if (output.conclusions() == null || output.conclusions().isEmpty()) {
+            throw invalidResponse(modelId, "ANNUAL_CONCLUSION", "conclusions 为空");
+        }
+        List<AnnualConclusion> conclusions = new ArrayList<>();
+        for (AnnualConclusionItem item : output.conclusions()) {
+            String conclusion = item == null ? null : trimToNull(item.conclusion());
+            String metric = item == null ? null : trimToNull(item.supportMetric());
+            if (conclusion == null || metric == null) {
+                throw invalidResponse(modelId, "ANNUAL_CONCLUSION",
+                        "conclusion/supportMetric 为空");
+            }
+            String jumpRef = trimToNull(item.jumpRef());
+            conclusions.add(new AnnualConclusion(conclusion, metric,
+                    jumpRef == null ? "/analysis" : jumpRef));
+            if (conclusions.size() >= 5) {
+                break;
+            }
+        }
+        return new CallResult<>(conclusions, invocation.tokenUsage());
+    }
+
+    /**
      * 人才需求预测：将历史月度有效职位序列、预测周期与筛选条件交给外部大模型，
      * 解析预测值/趋势方向/增长提示与置信度；输出缺失或越界显式失败。
      */
@@ -339,6 +386,58 @@ public class ModelHttpClient implements TaggingModelClient {
         return new CallResult<>(suggestions, invocation.tokenUsage());
     }
 
+    /**
+     * 技能标签自动映射：把导入阶段未映射的原始标签与标准标签候选交给外部大模型，
+     * 由模型给出标准标签 id 与 0~1 置信度；无法判定时 standardTagId 为空。
+     * 输出缺失/越界/编造候选 id 均显式失败，不返回伪造映射（INV-03 不改原文）。
+     * Implements: spec.md#REQ-08、AC-10；plan.md#3.2 /internal/ai/map-skill-tags。
+     */
+    public CallResult<List<SkillTagMappingSuggestion>> mapSkillTags(
+            long modelId, List<SkillTagMappingRequest.SkillTagItem> tags,
+            List<SkillTagMappingRequest.StandardTagItem> candidates) {
+        StringBuilder prompt = new StringBuilder(SKILL_TAG_MAPPING_PROMPT).append("\n待映射标签：");
+        for (int index = 0; index < tags.size(); index++) {
+            SkillTagMappingRequest.SkillTagItem tag = tags.get(index);
+            prompt.append("\n").append(index + 1).append(") tagName=").append(safe(tag.tagName()))
+                    .append(", tagType=").append(safe(tag.tagType()))
+                    .append(", 原文=").append(safe(tag.rawText()));
+        }
+        prompt.append("\n标准标签候选：");
+        Map<Long, SkillTagMappingRequest.StandardTagItem> byId = new HashMap<>();
+        for (int index = 0; index < candidates.size(); index++) {
+            SkillTagMappingRequest.StandardTagItem candidate = candidates.get(index);
+            byId.put(candidate.id(), candidate);
+            prompt.append("\n").append(index + 1).append(") id=").append(candidate.id())
+                    .append(", tagName=").append(safe(candidate.tagName()))
+                    .append(", tagCode=").append(safe(candidate.tagCode()))
+                    .append(", tagType=").append(safe(candidate.tagType()));
+        }
+        Invocation invocation = invoke(modelId, "SKILL_TAG_MAPPING", prompt.toString());
+        SkillTagMappingOutput output = parse(invocation.output(), SkillTagMappingOutput.class,
+                modelId, "SKILL_TAG_MAPPING");
+        if (output.mappings() == null) {
+            throw invalidResponse(modelId, "SKILL_TAG_MAPPING", "mappings 缺失");
+        }
+        List<SkillTagMappingSuggestion> suggestions = new ArrayList<>(output.mappings().size());
+        for (SkillMappingItem item : output.mappings()) {
+            if (item == null || item.tagName() == null || item.tagName().isBlank()) {
+                throw invalidResponse(modelId, "SKILL_TAG_MAPPING", "mappings 缺少 tagName");
+            }
+            Double confidence = item.confidence();
+            if (confidence == null || confidence < 0 || confidence > 1) {
+                throw invalidResponse(modelId, "SKILL_TAG_MAPPING",
+                        "confidence 缺失或越界：" + confidence);
+            }
+            if (item.standardTagId() != null && !byId.containsKey(item.standardTagId())) {
+                throw invalidResponse(modelId, "SKILL_TAG_MAPPING",
+                        "standardTagId 不在候选中：" + item.standardTagId());
+            }
+            suggestions.add(new SkillTagMappingSuggestion(item.tagName().trim(),
+                    item.standardTagId(), round(confidence, 2), trimToNull(item.reason())));
+        }
+        return new CallResult<>(suggestions, invocation.tokenUsage());
+    }
+
     /** 导入自动分析：四阶段结论必须由模型产出，缺失即显式失败。 */
     private ImportAnalysisResultVO normalizeAnalysis(String output, long modelId,
                                                      String taskType) {
@@ -394,7 +493,14 @@ public class ModelHttpClient implements TaggingModelClient {
                 stageDetail(parsed.heatAnalysisDetail(), "heatAnalysisDetail",
                         modelId, taskType, requireStageDetails),
                 stageDetail(parsed.trendPredictionDetail(), "trendPredictionDetail",
-                        modelId, taskType, requireStageDetails));
+                        modelId, taskType, requireStageDetails),
+                modelVersion(modelId));
+    }
+
+    /** 实际调用模型的版本标识：取运行时配置的模型名；缺失时不伪造。 */
+    private String modelVersion(long modelId) {
+        AppliedModelConfig config = runtimeRegistry.find(modelId);
+        return config == null ? null : trimToNull(config.modelName());
     }
 
     /** 导入分析要求四阶段结论必须由模型基于样本产出，缺失时显式失败，不伪造。 */
@@ -640,6 +746,21 @@ public class ModelHttpClient implements TaggingModelClient {
                                          String reason) {
     }
 
+    /** 技能标签映射建议：standardTagId 为 null 表示模型无法判定或置信度不足。 */
+    public record SkillTagMappingSuggestion(String tagName, Long standardTagId, Double confidence,
+                                            String reason) {
+    }
+
+    /** 年度关键结论：conclusion/supportMetric 非空，jumpRef 由调用方做白名单校验。 */
+    public record AnnualConclusion(String conclusion, String supportMetric, String jumpRef) {
+    }
+
+    private record AnnualConclusionOutput(List<AnnualConclusionItem> conclusions) {
+    }
+
+    private record AnnualConclusionItem(String conclusion, String supportMetric, String jumpRef) {
+    }
+
     private record ModelResponse(String output, Long tokenUsage) {
     }
 
@@ -652,6 +773,13 @@ public class ModelHttpClient implements TaggingModelClient {
 
     private record MappingItem(String header, String targetField, Double confidencePct,
                                String reason) {
+    }
+
+    private record SkillTagMappingOutput(List<SkillMappingItem> mappings) {
+    }
+
+    private record SkillMappingItem(String tagName, Long standardTagId, Double confidence,
+                                    String reason) {
     }
 
     private record ChatResponse(List<ChatChoice> choices, ChatUsage usage) {

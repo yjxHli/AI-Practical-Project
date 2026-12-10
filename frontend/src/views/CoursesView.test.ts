@@ -6,8 +6,10 @@ import {
   createCourseUpdateTask,
   createSkillPoint,
   createSuggestionFromPrompt,
+  downloadCourseAttachment,
   exportCourseSyllabus,
   exportSystemSyllabus,
+  fetchCourseAttachments,
   fetchCourseOverview,
   fetchCourseSystems,
   fetchCourses,
@@ -15,7 +17,10 @@ import {
   fetchSkillPoints,
   fetchTagOptions,
   fetchUpdatePrompts,
+  rebuildUpdatePrompts,
   syncIndustryTags,
+  uploadCourseAttachment,
+  type CourseAttachmentVO,
   type CourseOverviewVO,
   type CourseSystemVO,
   type CourseUpdateTaskVO,
@@ -48,11 +53,15 @@ vi.mock('../api/courses', () => ({
   fetchUpdatePrompts: vi.fn(),
   fetchTagOptions: vi.fn(),
   syncIndustryTags: vi.fn(),
+  rebuildUpdatePrompts: vi.fn(),
   exportCourseSyllabus: vi.fn(),
   exportSystemSyllabus: vi.fn(),
   createSuggestionFromPrompt: vi.fn(),
   fetchCourseUpdateTasks: vi.fn(),
-  createCourseUpdateTask: vi.fn()
+  createCourseUpdateTask: vi.fn(),
+  fetchCourseAttachments: vi.fn(),
+  uploadCourseAttachment: vi.fn(),
+  downloadCourseAttachment: vi.fn()
 }))
 
 const SYSTEMS: CourseSystemVO[] = [
@@ -164,11 +173,15 @@ const fetchTagOptionsMock = vi.mocked(fetchTagOptions)
 const createCourseMock = vi.mocked(createCourse)
 const createSkillPointMock = vi.mocked(createSkillPoint)
 const syncIndustryTagsMock = vi.mocked(syncIndustryTags)
+const rebuildUpdatePromptsMock = vi.mocked(rebuildUpdatePrompts)
 const exportCourseSyllabusMock = vi.mocked(exportCourseSyllabus)
 const exportSystemSyllabusMock = vi.mocked(exportSystemSyllabus)
 const createSuggestionFromPromptMock = vi.mocked(createSuggestionFromPrompt)
 const fetchCourseUpdateTasksMock = vi.mocked(fetchCourseUpdateTasks)
 const createCourseUpdateTaskMock = vi.mocked(createCourseUpdateTask)
+const fetchAttachmentsMock = vi.mocked(fetchCourseAttachments)
+const uploadAttachmentMock = vi.mocked(uploadCourseAttachment)
+const downloadAttachmentMock = vi.mocked(downloadCourseAttachment)
 
 const UPDATE_TASKS: CourseUpdateTaskVO[] = [
   {
@@ -182,7 +195,7 @@ const UPDATE_TASKS: CourseUpdateTaskVO[] = [
   }
 ]
 
-async function mountView() {
+async function mountView(attachments: CourseAttachmentVO[] = []) {
   fetchCourseSystemsMock.mockResolvedValue({ records: SYSTEMS, total: 2 })
   fetchCourseOverviewMock.mockResolvedValue(OVERVIEW)
   fetchCoursesMock.mockResolvedValue({ records: COURSES, total: 2 })
@@ -191,6 +204,7 @@ async function mountView() {
   fetchTagOptionsMock.mockResolvedValue(TAGS)
   fetchCourseUpdateTasksMock.mockResolvedValue(UPDATE_TASKS)
   createCourseUpdateTaskMock.mockResolvedValue(UPDATE_TASKS[0])
+  fetchAttachmentsMock.mockResolvedValue(attachments)
   createCourseMock.mockImplementation(async (_systemId, command) => ({
     ...COURSES[0],
     ...command,
@@ -199,6 +213,7 @@ async function mountView() {
   }))
   createSkillPointMock.mockResolvedValue(SKILL_POINTS[0])
   syncIndustryTagsMock.mockResolvedValue({ synced: 2, total: 2 })
+  rebuildUpdatePromptsMock.mockResolvedValue(undefined)
   exportCourseSyllabusMock.mockResolvedValue(new Blob(['pdf']))
   exportSystemSyllabusMock.mockResolvedValue(new Blob(['excel']))
   createSuggestionFromPromptMock.mockResolvedValue({
@@ -225,24 +240,12 @@ beforeEach(() => {
 })
 
 describe('CoursesView', () => {
-  it('AC-21 体系切换：学年+版本筛选下发，切换体系后概览按新体系加载', async () => {
+  it('AC-21 体系切换：当前 UI 通过体系下拉切换，概览与课程按新体系加载', async () => {
     const wrapper = await mountView()
 
     expect(fetchCourseSystemsMock).toHaveBeenCalledWith({
       academicYear: undefined,
       versionNo: undefined,
-      page: 1,
-      pageSize: 50
-    })
-
-    await wrapper.get('[data-testid="courses-system-year"]').setValue('2025-2026')
-    await wrapper.get('[data-testid="courses-system-version"]').setValue('V2')
-    await wrapper.get('[data-testid="courses-system-query"]').trigger('click')
-    await flushPromises()
-
-    expect(fetchCourseSystemsMock).toHaveBeenLastCalledWith({
-      academicYear: '2025-2026',
-      versionNo: 'V2',
       page: 1,
       pageSize: 50
     })
@@ -346,24 +349,36 @@ describe('CoursesView', () => {
     expect(fetchUpdatePromptsMock.mock.calls.length).toBeGreaterThan(1)
   })
 
-  it('AC-22 选中课程展示大纲预览并可导出 PDF/Excel', async () => {
+  it('AC-53/AC-54 可见“重建更新提示”入口：调用 rebuild 接口并刷新提示列表', async () => {
+    const wrapper = await mountView()
+    const before = fetchUpdatePromptsMock.mock.calls.length
+
+    await wrapper.get('[data-testid="courses-rebuild-prompts"]').trigger('click')
+    await flushPromises()
+
+    expect(rebuildUpdatePromptsMock).toHaveBeenCalled()
+    expect(fetchUpdatePromptsMock.mock.calls.length).toBeGreaterThan(before)
+  })
+
+  it('AC-53 重建更新提示失败时显式提示，不静默忽略', async () => {
+    const wrapper = await mountView()
+    rebuildUpdatePromptsMock.mockRejectedValueOnce(new Error('rebuild failed'))
+
+    await wrapper.get('[data-testid="courses-rebuild-prompts"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="courses-error"]').text()).toContain('系统繁忙')
+  })
+
+  it('AC-22 选中课程展示课程单元与课时结构，与技能变化提示并排', async () => {
     const wrapper = await mountView()
 
     await wrapper.get('[data-testid="course-item-11"]').trigger('click')
     await flushPromises()
 
-    const preview = wrapper.get('[data-testid="syllabus-preview"]')
-    expect(preview.text()).toContain('数据结构')
-    expect(preview.get('[data-testid="syllabus-preview-row-0"]').text()).toContain('线性表')
-    expect(preview.get('[data-testid="syllabus-preview-row-0"]').text()).toContain('8')
-
-    await wrapper.get('[data-testid="course-syllabus-export-pdf"]').trigger('click')
-    await flushPromises()
-    expect(exportCourseSyllabusMock).toHaveBeenCalledWith(11, 'PDF')
-
-    await wrapper.get('[data-testid="course-syllabus-export-excel"]').trigger('click')
-    await flushPromises()
-    expect(exportCourseSyllabusMock).toHaveBeenLastCalledWith(11, 'EXCEL')
+    const subtitle = wrapper.get('[data-testid="course-unit-subtitle"]')
+    expect(subtitle.text()).toContain('数据结构')
+    expect(wrapper.find('[data-testid="update-prompts"]').exists()).toBe(true)
   })
 
   it('REQ-17 新增课程后自动选中该课程，可继续维护其知识技能点', async () => {
@@ -437,5 +452,48 @@ describe('CoursesView', () => {
 
     expect(createSuggestionFromPromptMock).toHaveBeenCalledWith('Java')
     expect(wrapper.get('[data-testid="prompt-item-0"]').text()).toContain('ADJ-20261201-001')
+  })
+
+  it('AC-32 课程附件：展示附件列表并触发下载', async () => {
+    const wrapper = await mountView([
+      {
+        id: 5,
+        courseId: 11,
+        originalName: '课程大纲.pdf',
+        fileSize: 2048,
+        uploadedAt: '2026-12-04T10:00:00'
+      }
+    ])
+    await flushPromises()
+
+    expect(fetchAttachmentsMock).toHaveBeenCalledWith(11)
+    expect(wrapper.get('[data-testid="course-attachment-row-5"]').text()).toContain('课程大纲.pdf')
+
+    downloadAttachmentMock.mockResolvedValue(new Blob(['pdf']))
+    await wrapper.get('[data-testid="course-attachment-download-5"]').trigger('click')
+    await flushPromises()
+    expect(downloadAttachmentMock).toHaveBeenCalledWith(11, 5)
+  })
+
+  it('AC-32 上传课程附件后刷新列表', async () => {
+    const wrapper = await mountView()
+    const input = wrapper.get('[data-testid="course-attachment-input"]')
+    const file = new File(['content'], '教学单元.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    uploadAttachmentMock.mockResolvedValue({
+      id: 6,
+      courseId: 11,
+      originalName: '教学单元.docx',
+      fileSize: 7,
+      uploadedAt: '2026-12-04T11:00:00'
+    })
+
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(uploadAttachmentMock).toHaveBeenCalledWith(11, file)
+    expect(fetchAttachmentsMock).toHaveBeenCalledTimes(2)
   })
 })

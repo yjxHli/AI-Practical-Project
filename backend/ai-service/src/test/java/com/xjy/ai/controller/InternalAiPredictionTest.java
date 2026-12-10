@@ -52,7 +52,8 @@ class InternalAiPredictionTest {
                                 predictionAiService,
                                 new PredictYearsService(predictionModelService),
                                 new SuggestionEstimateService(),
-                                mock(com.xjy.ai.service.ImportAnalysisAiService.class)))
+                                mock(com.xjy.ai.service.ImportAnalysisAiService.class),
+                                mock(com.xjy.ai.service.SkillTagMappingService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }

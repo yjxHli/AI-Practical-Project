@@ -25,12 +25,12 @@ const menuCases: Array<{ role: string; permissions: string[]; expected: string[]
   {
     role: ROLES.SYS_ADMIN,
     permissions: ['账号管理', '参数配置', '任务调度', '备份恢复', '模型配置', '数据导入', '审计查看', '关键操作复核'],
-    expected: ['/dashboard', '/analysis', '/suggestions', '/courses', '/import', '/reports', '/admin']
+    expected: ['/dashboard', '/analysis', '/suggestions', '/courses', '/import', '/collect', '/reports', '/params', '/review', '/admin']
   },
   {
     role: ROLES.SEC_ADMIN,
     permissions: ['关键操作复核'],
-    expected: ['/dashboard', '/analysis', '/suggestions', '/reports', '/admin']
+    expected: ['/dashboard', '/analysis', '/suggestions', '/reports', '/review', '/admin']
   },
   {
     role: ROLES.AUDITOR,
@@ -57,6 +57,7 @@ const menuCases: Array<{ role: string; permissions: string[]; expected: string[]
       '/courses',
       '/import',
       '/data-quality',
+      '/collect',
       '/reports',
       '/admin'
     ]

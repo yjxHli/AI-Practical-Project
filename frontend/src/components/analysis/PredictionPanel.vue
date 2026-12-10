@@ -15,8 +15,24 @@ import { ApiError } from '../../types/api'
  */
 
 const props = withDefaults(
-  defineProps<{ region?: string; industry?: string; jobFamily?: string }>(),
-  { region: '', industry: '', jobFamily: '' }
+  defineProps<{
+    region?: string
+    industry?: string
+    jobFamily?: string
+    jobFamilyOptions?: Array<{ value: string; label: string }>
+  }>(),
+  {
+    region: '',
+    industry: '',
+    jobFamily: '',
+    jobFamilyOptions: () => [
+      { value: '', label: '全部' },
+      { value: 'SOFTWARE_RD', label: '软件研发' },
+      { value: 'DATA_AI', label: '数据与 AI' },
+      { value: 'TEST_OPS', label: '测试运维' },
+      { value: 'PRODUCT_DESIGN', label: '产品设计' }
+    ]
+  }
 )
 
 const filters = reactive({
@@ -136,11 +152,7 @@ function trendLabel(direction: string): string {
       <div class="flex items-center gap-1.5">
         <label class="text-[11px] text-[#7a8a9b]">岗位族</label>
         <select v-model="filters.jobFamily" class="h-7 w-[110px] rounded border border-[#d8e3ed] bg-[#fbfdff] px-2 text-[11px] text-[#2e485f] outline-none" data-testid="prediction-job-family">
-          <option value="">全部</option>
-          <option value="SOFTWARE_RD">软件研发</option>
-          <option value="DATA_AI">数据与 AI</option>
-          <option value="TEST_OPS">测试运维</option>
-          <option value="PRODUCT_DESIGN">产品设计</option>
+          <option v-for="option in jobFamilyOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </div>
     </form>

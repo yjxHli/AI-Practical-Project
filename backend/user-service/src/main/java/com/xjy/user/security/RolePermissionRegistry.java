@@ -87,6 +87,9 @@ public class RolePermissionRegistry {
                 PermissionPoint.TAG_CORRECT,
                 PermissionPoint.REPORT_COMPILE));
 
+        // 超级管理员（2026-12-04 用户裁决）：拥有全部权限点，可查看所有页面与功能。
+        matrix.put(RoleCode.SUPER_ADMIN, EnumSet.allOf(PermissionPoint.class));
+
         Map<RoleCode, Set<PermissionPoint>> immutable = new EnumMap<>(RoleCode.class);
         matrix.forEach((role, points) -> immutable.put(role, Collections.unmodifiableSet(points)));
         return Collections.unmodifiableMap(immutable);

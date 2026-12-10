@@ -28,7 +28,7 @@ public class ApiKeyCipher {
 
     private final SecretKeySpec key;
 
-    public ApiKeyCipher(@Value("${model.key.secret:dev-only-model-key-secret-0123456789}")
+    public ApiKeyCipher(@Value("${model.key.secret:}")
                         String secret) {
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException("模型 Key 加密密钥未配置：model.key.secret");

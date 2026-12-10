@@ -2,11 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 原型通用工具类 */
+/* ===================================================================
+ * 原型通用样式（与 prototype.html 保持一致）
+ * 目的：让 Vue 页面与单文件原型的字体、数字对齐、滚动条、动画、聚焦态完全一致。
+ * =================================================================== */
+
+/* 字体：与 prototype.html 一致地交给 Tailwind preflight 的系统字体栈
+   （原型中自定义 font-family 被预置样式覆盖，实际渲染为 system-ui 栈）。 */
+body {
+  margin: 0;
+  font-family: inherit;
+}
+
 .num {
   font-variant-numeric: tabular-nums;
 }
 
+/* 图标 sprite：与原型 svg.ic 相同的尺寸与基线 */
 svg.ic {
   width: 1em;
   height: 1em;
@@ -16,6 +28,127 @@ svg.ic {
   flex: none;
 }
 
+svg text {
+  font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+/* 左侧品牌区背景肌理 */
+.brand-grid {
+  background-image:
+    linear-gradient(rgba(129, 199, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(129, 199, 255, 0.06) 1px, transparent 1px);
+  background-size: 38px 38px;
+}
+
+.glow-1 {
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(100, 189, 255, 0.28) 0%, rgba(11, 53, 95, 0) 68%);
+  filter: blur(8px);
+}
+
+.glow-2 {
+  position: absolute;
+  width: 380px;
+  height: 380px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(22, 128, 90, 0.18) 0%, rgba(11, 53, 95, 0) 70%);
+  filter: blur(6px);
+}
+
+/* 动画 */
+@keyframes floatY {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.float-y {
+  animation: floatY 5s ease-in-out infinite;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-up {
+  animation: fadeUp 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.delay-1 {
+  animation-delay: 0.06s;
+}
+
+.delay-2 {
+  animation-delay: 0.14s;
+}
+
+.delay-3 {
+  animation-delay: 0.22s;
+}
+
+.delay-4 {
+  animation-delay: 0.3s;
+}
+
+/* 输入框聚焦态 */
+.field:focus-within {
+  border-color: #2d7fba;
+  box-shadow: 0 0 0 3px rgba(45, 127, 186, 0.12);
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.shake {
+  animation: shake 0.4s ease-in-out;
+}
+
+/* 趋势线绘制动画 */
+.draw-line {
+  stroke-dasharray: 1200;
+  animation: draw 1.15s ease-out both;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1200;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* 滚动条：侧栏细滚动条 / 内容区隐藏滚动条 */
 .side-scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
@@ -38,60 +171,46 @@ svg.ic {
   display: none;
 }
 
-/* 全局基础样式：浅色内容区 + 深蓝侧边栏（对齐产品原型） */
-:root {
-  --color-bg: #f4f6fa;
-  --color-surface: #ffffff;
-  --color-sidebar: #1c3a5c;
-  --color-sidebar-text: #c7d4e4;
-  --color-sidebar-active: rgba(255, 255, 255, 0.14);
-  --color-sidebar-active-text: #ffffff;
-  --color-topbar: #ffffff;
-  --color-border: #e6eaf2;
-  --color-accent: #2f6bff;
-  --color-text: #1f2a3d;
-  --color-text-muted: #7b8798;
-  --color-success: #22a06b;
-  --color-warning: #d98b1f;
-  --color-danger: #d14343;
+.course-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #d9e3ed transparent;
 }
 
-* {
-  box-sizing: border-box;
+.course-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.course-scroll::-webkit-scrollbar-thumb {
+  background: #d9e3ed;
+  border-radius: 8px;
 }
 
 html,
 body,
 #app {
   height: 100%;
-  margin: 0;
 }
 
-body {
-  background: var(--color-bg);
-  color: var(--color-text);
-  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
-  font-size: 14px;
-}
+/* 生成简报：仅打印当前看板内容，隐藏侧栏、顶栏与操作按钮。 */
+@media print {
+  html,
+  body,
+  #app {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff;
+  }
 
-input,
-select,
-textarea {
-  padding: 6px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 13px;
-}
+  .layout__sidebar,
+  .layout__topbar,
+  [data-testid='dashboard-trend-range'],
+  [data-testid='dashboard-export-excel'],
+  [data-testid='dashboard-generate-briefing'] {
+    display: none !important;
+  }
 
-button {
-  cursor: pointer;
-}
-
-.page-placeholder {
-  padding: 24px;
-  border: 1px dashed var(--color-border);
-  border-radius: 8px;
-  color: var(--color-text-muted);
+  .layout__main {
+    height: auto !important;
+    overflow: visible !important;
+  }
 }

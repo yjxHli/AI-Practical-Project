@@ -41,6 +41,22 @@ public interface SuggestionMapper {
             + "</script>")
     List<SuggestionEntity> list(@Param("type") String type, @Param("status") String status);
 
+    /** 指定报告关联的建议清单（报告编制时手动多选写入 report_suggestion）。 */
+    @Select("<script>"
+            + "SELECT s.id, s.suggestion_code, s.suggestion_type, s.priority, s.description,"
+            + " s.data_tags_json, s.evidence_source, s.confidence_pct, s.status,"
+            + " s.target_course_system_key, s.responsible_org, s.target_grade, s.impact_scope,"
+            + " s.source_type, s.version FROM adjustment_suggestion s WHERE 1 = 1"
+            + "<if test='type != null'> AND s.suggestion_type = #{type}</if>"
+            + "<if test='status != null'> AND s.status = #{status}</if>"
+            + " AND EXISTS (SELECT 1 FROM report_suggestion rs"
+            + " WHERE rs.suggestion_id = s.id AND rs.report_id = #{reportId})"
+            + " ORDER BY s.id DESC"
+            + "</script>")
+    List<SuggestionEntity> listByReport(@Param("reportId") long reportId,
+                                        @Param("type") String type,
+                                        @Param("status") String status);
+
     /** 建议总数（年度统计卡分母）。 */
     @Select("SELECT COUNT(*) FROM adjustment_suggestion")
     long countAll();
@@ -57,6 +73,28 @@ public interface SuggestionMapper {
     /** 当日建议编号基数（ADJ-yyyyMMdd- 前缀），用于生成当日序号。 */
     @Select("SELECT COUNT(*) FROM adjustment_suggestion WHERE suggestion_code LIKE CONCAT(#{prefix}, '%')")
     long countByCodePrefix(@Param("prefix") String prefix);
+
+    /** 当日编号最大序号（避免删除/回滚造成空洞后 count+1 撞唯一键）。 */
+    @Select("SELECT COALESCE(MAX(CAST(SUBSTRING(suggestion_code, LENGTH(#{prefix}) + 1) AS UNSIGNED)), 0)"
+            + " FROM adjustment_suggestion WHERE suggestion_code LIKE CONCAT(#{prefix}, '%')")
+    long maxCodeSuffix(@Param("prefix") String prefix);
+
+    /** 按建议编号查找既有记录（同日重跑/重试幂等）。 */
+    @Select("SELECT id, suggestion_code, suggestion_type, priority, description,"
+            + " data_tags_json, evidence_source, confidence_pct, status,"
+            + " target_course_system_key, responsible_org, target_grade, impact_scope,"
+            + " source_type, version FROM adjustment_suggestion WHERE suggestion_code = #{code}")
+    SuggestionEntity findByCode(@Param("code") String code);
+
+    /**
+     * 幂等更新内容：仅更新建议内容字段，保留人工维护的 status/version/source_type，
+     * 避免重试把已确认建议回退为待确认（INV-05）。
+     */
+    @Update("UPDATE adjustment_suggestion SET suggestion_type = #{suggestionType},"
+            + " priority = #{priority}, description = #{description}, data_tags_json = #{dataTagsJson},"
+            + " evidence_source = #{evidenceSource}, confidence_pct = #{confidencePct}"
+            + " WHERE id = #{id}")
+    int updateContent(SuggestionEntity suggestion);
 
     /** 新增建议（关联洞察转建议，source_type=INSIGHT）。 */
     @Insert("INSERT INTO adjustment_suggestion (suggestion_code, suggestion_type, priority,"

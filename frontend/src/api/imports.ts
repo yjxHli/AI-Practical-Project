@@ -332,7 +332,9 @@ export function fetchImportAnalysis(taskId: number): Promise<ImportAnalysisPrevi
 export function runImportAnalysis(taskId: number): Promise<ImportAnalysisPreview> {
   return request<ImportAnalysisPreview>({
     url: `/imports/tasks/${taskId}/analysis`,
-    method: 'post'
+    method: 'post',
+    // 大模型分析可能超过默认 30s，单独放宽超时，避免前端误报网络异常。
+    timeout: 180_000
   })
 }
 

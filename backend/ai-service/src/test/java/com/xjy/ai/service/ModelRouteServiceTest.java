@@ -130,6 +130,35 @@ class ModelRouteServiceTest {
     }
 
     @Test
+    @DisplayName("AC-70 备用模型未载入运行时：回落目标不可用时改选已载入的启用模型")
+    void ac70_backupNotLoaded_prefersAvailableAppliedModel() {
+        ModelConfig primary = routeModel(PRIMARY, "PRIMARY", 1, 1000L, 100, true);
+        primary.setStatus("ENABLED");
+        ModelConfig backup = routeModel(BACKUP, "BACKUP", 1, 1000L, 100, true);
+        backup.setStatus("ENABLED");
+        when(modelConfigMapper.selectList(any())).thenReturn(List.of(primary, backup));
+        runtimeRegistry.register(new com.xjy.ai.model.AppliedModelConfig(PRIMARY,
+                "http://localhost:9999", "key", null, "LOCAL"));
+
+        service.recordResult(PRIMARY, false, 100);
+
+        assertThat(service.selectModel()).isEqualTo(PRIMARY);
+    }
+
+    @Test
+    @DisplayName("REQ-68 路由触发条件 JSON 损坏：显式失败，不静默使用默认阈值")
+    void req68_corruptedTriggerJson_explicitFailure() {
+        ModelConfig primary = model(PRIMARY, "PRIMARY");
+        primary.setRouteEnabled(1);
+        primary.setRouteTriggerJson("not-json");
+        when(modelConfigMapper.selectList(any())).thenReturn(List.of(primary));
+
+        assertThatThrownBy(service::selectModel)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("路由触发条件配置非法");
+    }
+
+    @Test
     @DisplayName("REQ-67 策略未启用：优先选用最新“已启用且已载入运行时”的模型")
     void req67_policyDisabled_prefersNewestEnabledAppliedModel() {
         ModelConfig primary = model(PRIMARY, "PRIMARY");

@@ -72,7 +72,7 @@ describe('LoginView', () => {
     expect(text).toContain('南京工业职业技术大学')
     expect(text).toContain('计算机与软件学院')
     expect(text).toContain('人工智能学院')
-    expect(text).toContain('产业人才项目组')
+    expect(text).toContain('产业人才智库项目组')
   })
 
   it('AC-33 三统计指标与定位文案数字随 /brand/stats 实际数据联动（去重口径）', async () => {

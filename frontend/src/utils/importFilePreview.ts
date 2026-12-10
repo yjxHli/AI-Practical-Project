@@ -1,10 +1,18 @@
-import * as XLSX from 'xlsx'
-
 /**
  * 导入文件浏览器端本地解析（≤50MB）：识别行列数、表头与必填字段缺失；
  * >50MB 不解析，提示转后台；>500MB 追加分批提示；解析异常显式兜底，不伪造成功。
+ * 解析库按需动态加载，避免 xlsx 进入首屏主包。
  * Implements: spec.md#REQ-03、NFR-12、AC-100（v2.50.0）；plan.md#3.79.0。
  */
+
+type XlsxModule = typeof import('xlsx')
+
+let xlsxModule: Promise<XlsxModule> | null = null
+
+function loadXlsx(): Promise<XlsxModule> {
+  xlsxModule ??= import('xlsx')
+  return xlsxModule
+}
 
 /** 浏览器端本地解析上限 50MB（NFR-12）。 */
 export const FRONTEND_PARSE_LIMIT_BYTES = 50 * 1024 * 1024
@@ -94,7 +102,6 @@ async function readTable(file: File): Promise<ParsedTable> {
   }
   return readWorkbook(await readAsArrayBuffer(file))
 }
-
 /** 读文件字节：优先 Blob.arrayBuffer，兼容不支持该 API 的环境（如部分 jsdom 版本）。 */
 function readAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   if (typeof file.arrayBuffer === 'function') {
@@ -120,7 +127,8 @@ function readAsText(file: File): Promise<string> {
   })
 }
 
-function readWorkbook(buffer: ArrayBuffer): ParsedTable {
+async function readWorkbook(buffer: ArrayBuffer): Promise<ParsedTable> {
+  const XLSX = await loadXlsx()
   const workbook = XLSX.read(buffer, { type: 'array' })
   const sheetName = workbook.SheetNames[0]
   if (!sheetName) {
@@ -142,6 +150,7 @@ async function readCsv(file: File): Promise<ParsedTable> {
   } catch {
     throw new Error('CSV 文件必须为 UTF-8 编码')
   }
+  const XLSX = await loadXlsx()
   const workbook = XLSX.read(text, { type: 'string' })
   const sheetName = workbook.SheetNames[0]
   if (!sheetName) {

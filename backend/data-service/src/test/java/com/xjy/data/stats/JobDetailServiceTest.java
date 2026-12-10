@@ -3,6 +3,8 @@ package com.xjy.data.stats;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -11,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.xjy.data.mapper.JobDetailMapper;
 import com.xjy.data.model.JobDetailVO;
 import com.xjy.data.model.JobNameDemandCount;
+import com.xjy.data.model.JobNameFamilyCount;
 import com.xjy.data.model.JobNameSkillCount;
 import com.xjy.data.model.PageVO;
 import com.xjy.data.stats.StatsQueryPolicy.Scope;
@@ -28,7 +31,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * T170 岗位需求明细口径测试（AC-37）。
  * 全部岗位按需求量降序分页；同比=该岗位需求量同比增速（无法计算显式标注）；核心技能要求 Top 3；
- * 不包含紧缺指数与状态字段（不保留占位）。
+ * 紧缺指数=需求量分位×60% + 同比增速分位×40%，状态阈值 ≥80 紧缺 / 60~79 关注 / <60 平稳。
  * Implements: spec.md#REQ-35、AC-37；plan.md#3.2 `/api/v1/dashboard/job-details`。
  */
 @DisplayName("JobDetailService 岗位需求明细（AC-37）")
@@ -51,7 +54,11 @@ class JobDetailServiceTest {
     when(jobDetailMapper.listJobDemandCounts(currentCriteria(), 0, 2)).thenReturn(List.of(
         new JobNameDemandCount("Java开发", 100),
         new JobNameDemandCount("测试工程师", 40)));
-    when(jobDetailMapper.listJobDemandCountsByNames(previousCriteria(), pageJobNames))
+    when(jobDetailMapper.listAllJobDemandCounts(currentCriteria())).thenReturn(List.of(
+        new JobNameDemandCount("Java开发", 100),
+        new JobNameDemandCount("测试工程师", 40),
+        new JobNameDemandCount("运维工程师", 10)));
+    when(jobDetailMapper.listJobDemandCountsByNames(eq(previousCriteria()), anyList()))
         .thenReturn(List.of(new JobNameDemandCount("Java开发", 80)));
     when(jobDetailMapper.listCoreSkills(currentCriteria(), pageJobNames)).thenReturn(List.of(
         new JobNameSkillCount("Java开发", "Java", 30),
@@ -59,6 +66,9 @@ class JobDetailServiceTest {
         new JobNameSkillCount("Java开发", "MySQL", 15),
         new JobNameSkillCount("Java开发", "Redis", 5),
         new JobNameSkillCount("测试工程师", "Selenium", 10)));
+    when(jobDetailMapper.listJobFamilies(currentCriteria(), pageJobNames)).thenReturn(List.of(
+        new JobNameFamilyCount("Java开发", "SOFTWARE_RD", 100L),
+        new JobNameFamilyCount("测试工程师", "TEST_OPS", 40L)));
 
     PageVO<JobDetailVO> page = service.jobDetails(filter(), 1, 2);
 
@@ -66,30 +76,36 @@ class JobDetailServiceTest {
     assertThat(page.records()).hasSize(2);
     JobDetailVO first = page.records().get(0);
     assertThat(first.jobName()).isEqualTo("Java开发");
+    assertThat(first.jobFamily()).isEqualTo("软件研发");
     assertThat(first.demandCount()).isEqualTo(100);
     assertThat(first.yoy().computable()).isTrue();
     assertThat(first.yoy().percent()).isCloseTo(25.0, within(1e-9));
     assertThat(first.coreSkills()).containsExactly("Java", "Spring", "MySQL");
+    assertThat(first.shortageIndex()).isEqualTo(80.0);
+    assertThat(first.shortageStatus()).isEqualTo("紧缺");
     JobDetailVO second = page.records().get(1);
     assertThat(second.jobName()).isEqualTo("测试工程师");
+    assertThat(second.jobFamily()).isEqualTo("测试运维");
     assertThat(second.yoy().computable()).isFalse();
     assertThat(second.yoy().percent()).isNull();
     assertThat(second.coreSkills()).containsExactly("Selenium");
+    assertThat(second.shortageIndex()).isCloseTo(33.3, within(0.1));
+    assertThat(second.shortageStatus()).isEqualTo("平稳");
 
     verify(jobDetailMapper).countJobNames(currentCriteria());
     verify(jobDetailMapper).listJobDemandCounts(currentCriteria(), 0, 2);
   }
 
   @Test
-  @DisplayName("AC-37 响应无紧缺指数与状态字段（不保留占位）")
-  void ac37_hasNoShortageIndexOrStatusFields() {
+  @DisplayName("AC-37 响应包含岗位族、紧缺指数与状态字段")
+  void ac37_hasJobFamilyAndShortageFields() {
     List<String> components = Arrays.stream(JobDetailVO.class.getRecordComponents())
         .map(component -> component.getName())
         .toList();
 
-    assertThat(components).containsExactly("jobName", "demandCount", "yoy", "coreSkills");
-    assertThat(components).noneMatch(name -> name.toLowerCase().contains("shortage"));
-    assertThat(components).noneMatch(name -> name.toLowerCase().contains("status"));
+    assertThat(components).containsExactly(
+        "jobName", "jobFamily", "demandCount", "yoy", "coreSkills",
+        "shortageIndex", "shortageStatus");
   }
 
   @Test

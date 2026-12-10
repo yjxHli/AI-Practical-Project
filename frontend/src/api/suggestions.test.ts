@@ -130,7 +130,17 @@ describe('suggestions api', () => {
   it('AC-47 清单按类型/状态筛选下发参数，统计卡与条目一并解析', async () => {
     const captured: Captured = {}
     const list: SuggestionList = {
-      stats: { total: 3, directionCount: 1, courseContentCount: 1, skillPointCount: 1 },
+      stats: {
+        total: 3,
+        directionCount: 1,
+        courseContentCount: 1,
+        skillPointCount: 1,
+        highPriorityCount: 0,
+        directionNewCount: 0,
+        directionOptimizeCount: 0,
+        courseNewCount: 0,
+        courseRefactorCount: 0
+      },
       items: [ITEM]
     }
     http.defaults.adapter = respond(200, { code: '0', message: '操作成功', data: list, traceId: 't4' }, captured)

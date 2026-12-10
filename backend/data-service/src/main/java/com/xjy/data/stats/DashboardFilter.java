@@ -29,8 +29,10 @@ public record DashboardFilter(
     private static final Pattern QUARTER_PATTERN = Pattern.compile("[0-9]{4}Q[1-4]");
     private static final Pattern YEAR_PATTERN = Pattern.compile("[0-9]{4}");
     private static final Set<String> JOB_FAMILIES =
-        Set.of("SOFTWARE_RD", "DATA_AI", "TEST_OPS");
+        Set.of("SOFTWARE_RD", "DATA_AI", "TEST_OPS", "PRODUCT_DESIGN");
     private static final String YANGTZE_DELTA = "长三角";
+    private static final String YANGTZE_DELTA_ALL = "长三角全域";
+    private static final String ALL_INDUSTRIES = "全部行业";
 
     public DashboardFilter {
         if (periodType == null) {
@@ -51,15 +53,18 @@ public record DashboardFilter(
         region = normalize(region);
         industry = normalize(industry);
         jobFamily = normalize(jobFamily);
+        if (ALL_INDUSTRIES.equals(industry)) {
+            industry = null;
+        }
         if (jobFamily != null && !JOB_FAMILIES.contains(jobFamily)) {
             throw new ApiException(ErrorCode.PARAM_INVALID,
-                "岗位族仅支持 SOFTWARE_RD/DATA_AI/TEST_OPS: " + jobFamily);
+                "岗位族仅支持 SOFTWARE_RD/DATA_AI/TEST_OPS/PRODUCT_DESIGN: " + jobFamily);
         }
     }
 
-    /** 未指定区域（或显式“长三角”）视为长三角全域。 */
+    /** 未指定区域（或显式“长三角/长三角全域”）视为长三角全域。 */
     public boolean allYangtzeDelta() {
-        return region == null || YANGTZE_DELTA.equals(region);
+        return region == null || YANGTZE_DELTA.equals(region) || YANGTZE_DELTA_ALL.equals(region);
     }
 
     /** 解析周期类型参数；空值返回 null，非法值显式拒绝（PARAM_INVALID）。 */

@@ -1,5 +1,7 @@
 package com.xjy.data.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xjy.data.client.AiClient;
 import com.xjy.data.client.CourseClient;
 import com.xjy.data.mapper.ImportResultMapper;
@@ -38,6 +40,7 @@ public class ImportAnalysisService {
     static final String STAGE_FAILED = "FAILED";
 
     static final String AI_STATUS_OK = "OK";
+    static final String AI_STATUS_RUNNING = "RUNNING";
     static final String AI_STATUS_NOT_READY = "NOT_READY";
     static final String AI_STATUS_NOT_RUN = "NOT_RUN";
     static final String AI_STATUS_UNAVAILABLE = "UNAVAILABLE";
@@ -47,6 +50,8 @@ public class ImportAnalysisService {
     private static final String STATUS_ANALYZING = "ANALYZING";
     private static final String STATUS_COMPLETED = "COMPLETED";
     private static final String STATUS_FAILED = "FAILED";
+    /** 未触发标签自动映射（只读预览）。 */
+    private static final String AI_MAPPING_NOT_RUN = "NOT_RUN";
 
     private static final int TOP_SKILL_LIMIT = 6;
     private static final int AI_MESSAGE_MAX_LENGTH = 300;
@@ -59,32 +64,51 @@ public class ImportAnalysisService {
     private final ImportResultMapper importResultMapper;
     private final AiClient aiClient;
     private final CourseClient courseClient;
+    private final ImportTagAiMappingService importTagAiMappingService;
+    private final ObjectMapper objectMapper;
 
     public ImportAnalysisService(ImportTaskMapper importTaskMapper,
                                  ImportResultMapper importResultMapper, AiClient aiClient,
-                                 CourseClient courseClient) {
+                                 CourseClient courseClient,
+                                 ImportTagAiMappingService importTagAiMappingService,
+                                 ObjectMapper objectMapper) {
         this.importTaskMapper = importTaskMapper;
         this.importResultMapper = importResultMapper;
         this.aiClient = aiClient;
         this.courseClient = courseClient;
+        this.importTagAiMappingService = importTagAiMappingService;
+        this.objectMapper = objectMapper;
     }
 
     /** 只读预览：返回阶段状态与库内统计，不触发 AI（由步骤4「开始分析」显式触发）。 */
     public ImportAnalysisPreviewVO preview(long taskId) {
-        return build(taskId, false);
+        return build(taskId, false, null);
     }
 
-    /** 显式触发 AI 分析：打标未完成时拒绝；完成时基于本批次真实记录样本产出四阶段结论。 */
+    /** 显式触发 AI 分析：打标未完成时拒绝；同一任务并发请求只执行一次，其余直接返回当前状态。 */
     public ImportAnalysisPreviewVO analyze(long taskId) {
         ImportTaskMapper.TaskSummary task = requireTask(taskId);
         if (!STATUS_COMPLETED.equals(task.status())) {
             throw new ApiException(ErrorCode.CONFLICT,
                     "打标分析尚未完成，请等待任务状态变为已完成后再开始 AI 分析");
         }
-        return build(taskId, true);
+        if (importTaskMapper.claimAiAnalysis(taskId) == 0) {
+            // 已有分析请求在执行（或刚完成），直接返回持久化结果，避免重复调用大模型。
+            return build(taskId, false, null);
+        }
+        try {
+            ImportTagAiMappingService.MappingOutcome mapping =
+                    importTagAiMappingService.apply(taskId, task.taskCode());
+            return build(taskId, true, mapping);
+        } catch (RuntimeException ex) {
+            // 异常兜底：释放 RUNNING 状态以便后续重试（保留已保存的分析结果）。
+            importTaskMapper.updateAiStatus(taskId, AI_STATUS_NOT_RUN);
+            throw ex;
+        }
     }
 
-    private ImportAnalysisPreviewVO build(long taskId, boolean withAi) {
+    private ImportAnalysisPreviewVO build(long taskId, boolean withAi,
+                                          ImportTagAiMappingService.MappingOutcome mapping) {
         ImportTaskMapper.TaskSummary task = requireTask(taskId);
         long totalRecords = importResultMapper.countBatchRecords(taskId);
         long validRecords = importResultMapper.countValidRecords(taskId);
@@ -108,15 +132,23 @@ public class ImportAnalysisService {
                         : List.of();
 
         // AI 分析仅统计计算机相关有效记录，非计算机岗位不进入样本与新兴技能判断。
-        AiOutcome ai = withAi
-                ? analyzeWithAi(task, totalRecords, effectiveRecords, jobCategoryCount,
-                        skillTagTotal, dataQualityRate, modelVersion, topSkills, samples)
-                : new AiOutcome(null, AI_STATUS_NOT_RUN, null, null, null, null, null);
+        AiOutcome ai;
+        if (withAi) {
+            ai = analyzeWithAi(task, totalRecords, effectiveRecords, jobCategoryCount,
+                    skillTagTotal, dataQualityRate, modelVersion, topSkills, samples);
+            persistAi(taskId, ai);
+            // 回填实际模型版本后重新读取，保证本次响应展示真实版本而非旧值。
+            modelVersion = importTaskMapper.findModelVersion(taskId);
+        } else {
+            ai = loadPersistedAi(taskId);
+        }
 
         return new ImportAnalysisPreviewVO(task.taskCode(), task.status(),
                 stages(task.status(), jobCategoryCount, skillTagTotal, modelVersion, ai),
                 skillTagTotal, jobCategoryCount, dataQualityRate, modelVersion, topSkills,
-                ai.analysis(), ai.status(), ai.message());
+                ai.analysis(), ai.status(), ai.message(),
+                mapping == null ? AI_MAPPING_NOT_RUN : mapping.status(),
+                mapping == null ? null : mapping.message());
     }
 
     private ImportTaskMapper.TaskSummary requireTask(long taskId) {
@@ -180,6 +212,9 @@ public class ImportAnalysisService {
             if (result == null) {
                 return new AiOutcome(null, AI_STATUS_UNAVAILABLE, "AI 分析返回空结果",
                         null, null, null, null);
+            }
+            if (result.modelVersion() != null && !result.modelVersion().isBlank()) {
+                importTaskMapper.updateModelVersion(task.id(), result.modelVersion().trim());
             }
             List<ImportAnalysisPreviewVO.SkillHeatChange> changes = result.skillChanges() == null
                     ? List.of()
@@ -261,6 +296,40 @@ public class ImportAnalysisService {
         }
         return message.length() <= AI_MESSAGE_MAX_LENGTH
                 ? message : message.substring(0, AI_MESSAGE_MAX_LENGTH);
+    }
+
+    /** 持久化 AI 分析状态与结果，避免页面刷新/切换任务后丢失并重复调用模型。 */
+    private void persistAi(long taskId, AiOutcome ai) {
+        if (AI_STATUS_NOT_RUN.equals(ai.status()) || AI_STATUS_NOT_READY.equals(ai.status())) {
+            return;
+        }
+        try {
+            String json = ai.analysis() == null ? null : objectMapper.writeValueAsString(ai.analysis());
+            importTaskMapper.updateAiAnalysis(taskId, ai.status(), truncate(ai.message()), json);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("AI 分析结果序列化失败", ex);
+        }
+    }
+
+    /** 读取已持久化的 AI 分析结果；未分析过返回 NOT_RUN。 */
+    private AiOutcome loadPersistedAi(long taskId) {
+        ImportTaskMapper.AnalysisResultRow row = importTaskMapper.findAiAnalysis(taskId);
+        if (row == null || row.aiStatus() == null || AI_STATUS_NOT_RUN.equals(row.aiStatus())) {
+            return new AiOutcome(null, AI_STATUS_NOT_RUN, null, null, null, null, null);
+        }
+        ImportAnalysisPreviewVO.AiAnalysis analysis = null;
+        if (row.aiAnalysisJson() != null && !row.aiAnalysisJson().isBlank()) {
+            try {
+                analysis = objectMapper.readValue(row.aiAnalysisJson(),
+                        ImportAnalysisPreviewVO.AiAnalysis.class);
+            } catch (JsonProcessingException ex) {
+                log.warn("已保存的 AI 分析结果解析失败 taskId={}", taskId, ex);
+                return new AiOutcome(null, AI_STATUS_UNAVAILABLE,
+                        "已保存的 AI 分析结果解析失败，请重新分析", null, null, null, null);
+            }
+        }
+        return new AiOutcome(analysis, row.aiStatus(), row.aiMessage(),
+                null, null, null, null);
     }
 
     private record AiOutcome(ImportAnalysisPreviewVO.AiAnalysis analysis, String status,

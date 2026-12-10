@@ -64,7 +64,7 @@ class SuggestionListServiceTest {
     void ac47_statsAndItems() {
         when(suggestionMapper.list(null, null)).thenReturn(ALL_ROWS);
 
-        SuggestionListVO result = service.list(null, null);
+        SuggestionListVO result = service.list(null, null, null);
 
         assertThat(result.stats().total()).isEqualTo(3);
         assertThat(result.stats().directionCount()).isEqualTo(1);
@@ -92,7 +92,7 @@ class SuggestionListServiceTest {
                 entity(3, "SKILL_POINT", "PENDING")));
         when(suggestionMapper.list(null, null)).thenReturn(ALL_ROWS);
 
-        SuggestionListVO result = service.list("skill_point", null);
+        SuggestionListVO result = service.list("skill_point", null, null);
 
         verify(suggestionMapper).list("SKILL_POINT", null);
         assertThat(result.items()).hasSize(1);
@@ -107,7 +107,7 @@ class SuggestionListServiceTest {
                 entity(3, "SKILL_POINT", "PENDING")));
         when(suggestionMapper.list(null, null)).thenReturn(ALL_ROWS);
 
-        SuggestionListVO result = service.list(null, "pending");
+        SuggestionListVO result = service.list(null, "pending", null);
 
         verify(suggestionMapper).list(null, "PENDING");
         assertThat(result.items()).hasSize(1);
@@ -115,13 +115,28 @@ class SuggestionListServiceTest {
     }
 
     @Test
+    @DisplayName("REQ-47 关联报告筛选：按 reportId 查询关联建议，统计卡仍为全量")
+    void reportFilter() {
+        SuggestionEntity linked = entity(1, "DIRECTION", "PENDING");
+        when(suggestionMapper.listByReport(9L, null, null)).thenReturn(List.of(linked));
+        when(suggestionMapper.list(null, null)).thenReturn(ALL_ROWS);
+
+        SuggestionListVO result = service.list(null, null, 9L);
+
+        verify(suggestionMapper).listByReport(9L, null, null);
+        assertThat(result.items()).hasSize(1);
+        assertThat(result.items().get(0).id()).isEqualTo(1L);
+        assertThat(result.stats().total()).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("AC-47 非法类型/状态：显式 400，不查询清单")
     void ac47_invalidFilterRejected() {
-        assertThatThrownBy(() -> service.list("OTHER", null))
+        assertThatThrownBy(() -> service.list("OTHER", null, null))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.PARAM_INVALID);
-        assertThatThrownBy(() -> service.list(null, "DONE"))
+        assertThatThrownBy(() -> service.list(null, "DONE", null))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.PARAM_INVALID);

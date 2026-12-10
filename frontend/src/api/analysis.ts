@@ -51,6 +51,15 @@ export interface CourseCoverageKpi {
   labelingInProgress?: boolean
 }
 
+/** 人才供需比：岗位需求量 ÷ 周期内人才供给人数；供给缺失时 computable=false。 */
+export interface SupplyDemandKpi {
+  computable: boolean
+  ratio: number | null
+  demandCount: number
+  supplyCount: number
+  note: string | null
+}
+
 export interface AnalysisKpi {
   jobDemand: JobDemandCard
   skillHeat: SkillHeatKpi
@@ -59,6 +68,7 @@ export interface AnalysisKpi {
   jobCategory: JobCategoryKpi
   recruitCycle: RecruitCycleKpi
   courseCoverage: CourseCoverageKpi
+  supplyDemand: SupplyDemandKpi
   effectiveSampleCount: number
   sampleNote: string
 }

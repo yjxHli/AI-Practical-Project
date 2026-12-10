@@ -1,9 +1,11 @@
 # M7 全量 AC 回归记录（T264）
 
-> 全量 91 条 AC 汇总见 [`full-AC-regression.md`](file:///d:/AI_Coding/forcast_system/docs/verify/full-AC-regression.md)；本文保留 M7 范围逐条明细。
+> 全量 AC 汇总见 [`full-AC-regression.md`](file:///d:/AI_Coding/forcast_system/docs/verify/full-AC-regression.md)（本文为 2026-11-30 历史口径，当时 91 条；当前 spec 为 93 条）；本文保留 M7 范围逐条明细。
 
 > 依据：`spec.md` v2.24.0 §7、`plan.md` v3.41.0、`tasks.md` Phase 7（T242~T273）。
 > 执行日期：2026-11-30。结论口径：**通过** = 有自动化断言证据；**部分** = 主行为已覆盖但有明确偏差；**未自动化** = 需人工按检查单核对。
+
+> **2026-12-04 状态**：本文为历史回归记录（2026-11-30）；当前 AC 总数为 93 条，前端 `npm test` 51 文件 / 328 用例通过，`typecheck`/`lint`（零警告）通过。全量 E2E 待后续统一执行，本文不作为当前唯一交付结论。
 
 ## 1. 自动化执行证据
 

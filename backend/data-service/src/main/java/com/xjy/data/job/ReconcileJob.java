@@ -6,6 +6,7 @@ import com.xjy.data.mapper.ImportTaskMapper;
 import com.xjy.data.model.TaskProgressVO;
 import com.xjy.data.service.SuggestionTaskStore;
 import com.xjy.data.service.TaggingDispatchService;
+import com.xjy.mq.IdempotentGuard;
 import com.xjy.mq.MessagePublisher;
 import com.xjy.mq.MqTopic;
 import com.xxl.job.core.handler.annotation.XxlJob;
@@ -23,9 +24,9 @@ import java.util.UUID;
 
 /**
  * 最终一致对账 Job（XXL-Job ⑥）：任务表状态与 MQ 消息对账。
- * ①导入任务长时间停留在分析中（疑似消息丢失/已进死信）→ 显式告警并重投打标任务；
+ * ①导入任务长时间停留在分析中（疑似消息丢失/已进死信）→ 释放消费幂等键后重投打标任务；
  * ②建议生成任务长时间停留在 PENDING/RUNNING（进度键未更新）→ 显式告警并标记失败，避免前端无限轮询；
- * 每次补偿均写入审计日志，可追溯。
+ * 每次补偿均写入审计日志，可追溯。taggingRetryScanJob 复用①做 10 分钟快线对账。
  * Implements: plan.md#1.4 AD-08、#4.1 MQ 可靠性、#4.4 定时任务 ⑥。
  */
 @Component
@@ -40,6 +41,7 @@ public class ReconcileJob {
 
     private final ImportTaskMapper importTaskMapper;
     private final TaggingDispatchService taggingDispatchService;
+    private final IdempotentGuard idempotentGuard;
     private final StringRedisTemplate redisTemplate;
     private final MessagePublisher messagePublisher;
     private final ObjectMapper objectMapper;
@@ -47,10 +49,12 @@ public class ReconcileJob {
 
     public ReconcileJob(ImportTaskMapper importTaskMapper,
                         TaggingDispatchService taggingDispatchService,
+                        IdempotentGuard idempotentGuard,
                         StringRedisTemplate redisTemplate, MessagePublisher messagePublisher,
                         ObjectMapper objectMapper, Clock clock) {
         this.importTaskMapper = importTaskMapper;
         this.taggingDispatchService = taggingDispatchService;
+        this.idempotentGuard = idempotentGuard;
         this.redisTemplate = redisTemplate;
         this.messagePublisher = messagePublisher;
         this.objectMapper = objectMapper;
@@ -71,18 +75,29 @@ public class ReconcileJob {
         return redispatched;
     }
 
+    /** 快线对账入口（taggingRetryScanJob，每 10 分钟）：仅重投悬挂的打标任务。 */
+    public int reconcileStaleTaggingTasks() {
+        return reconcileTaggingTasks(LocalDateTime.now(clock).minus(STALE_AFTER));
+    }
+
     private int reconcileTaggingTasks(LocalDateTime cutoff) {
         int redispatched = 0;
         for (ImportTaskMapper.StaleAnalyzingTask task : importTaskMapper.findStaleAnalyzing(cutoff)) {
             int total = task.totalRecords() == null ? 0 : task.totalRecords();
             int valid = (int) importTaskMapper.countValidRecords(task.id());
+            String businessKey = TaggingDispatchService.businessKey(task.taskCode(), task.id());
+            // 重投前释放幂等键，否则 ai-service/data-service 会把重投消息当作重复投递直接丢弃。
+            idempotentGuard.release(MqTopic.AI_TAGGING_TASK.topicName() + ":" + businessKey);
+            idempotentGuard.release(MqTopic.AI_TAGGING_RESULT.topicName() + ":" + businessKey);
             try {
                 taggingDispatchService.dispatch(task.id(), task.taskCode(), total, valid);
                 redispatched++;
-                log.error("对账发现悬挂打标任务，已重投：taskCode={}", task.taskCode());
+                log.error("对账发现悬挂打标任务，已重投：taskCode={}, businessKey={}",
+                        task.taskCode(), businessKey);
                 publishAudit("悬挂打标任务已重投：taskCode=" + task.taskCode());
             } catch (RuntimeException ex) {
-                log.error("对账重投打标任务失败：taskCode={}", task.taskCode(), ex);
+                log.error("对账重投打标任务失败：taskCode={}, businessKey={}",
+                        task.taskCode(), businessKey, ex);
                 publishAudit("悬挂打标任务重投失败：taskCode=" + task.taskCode()
                         + "，原因=" + ex.getMessage());
             }

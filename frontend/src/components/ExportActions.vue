@@ -42,36 +42,36 @@ async function run(format: ExportFormat): Promise<void> {
 </script>
 
 <template>
-  <div class="export-actions" data-testid="export-actions">
+  <div class="export-actions flex flex-wrap items-center gap-2" data-testid="export-actions">
     <button
+      class="flex h-8 items-center gap-1.5 rounded-md border border-[#cfdbe8] bg-white px-3 text-[11px] font-medium text-[#34516d] hover:bg-[#f7fafc] disabled:opacity-60"
       type="button"
       data-testid="export-pdf"
       :disabled="exporting !== null"
       @click="run('pdf')"
     >
+      <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-export-linear" /></svg>
       {{ pdfLabel ?? '导出 PDF' }}
     </button>
     <button
+      class="flex h-8 items-center gap-1.5 rounded-md border border-[#cfdbe8] bg-white px-3 text-[11px] font-medium text-[#34516d] hover:bg-[#f7fafc] disabled:opacity-60"
       type="button"
       data-testid="export-excel"
       :disabled="exporting !== null"
       @click="run('excel')"
     >
+      <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-export-linear" /></svg>
       {{ excelLabel ?? '导出 Excel' }}
     </button>
-    <p v-if="error" class="export-error" data-testid="export-error">{{ error }}</p>
+    <p v-if="error" class="text-[10px] text-[#b91c1c]" data-testid="export-error">{{ error }}</p>
   </div>
 </template>
 
 <style scoped>
 .export-actions {
   display: flex;
-  gap: 8px;
   align-items: center;
   flex-wrap: wrap;
-}
-
-.export-error {
-  color: #b91c1c;
+  gap: 8px;
 }
 </style>

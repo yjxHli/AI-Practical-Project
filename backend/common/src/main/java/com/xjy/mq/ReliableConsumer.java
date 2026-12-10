@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 import java.util.function.Consumer;
 
 /**
- * 可靠消费封装：业务键幂等 → 本地重试 → 超限进死信并显式抛出。
+ * 可靠消费封装：业务键幂等 → 本地重试 → 超限进死信并显式抛出；终态失败释放幂等标记以便后续重投。
  * Implements: plan.md#1.4 AD-04/AD-08、plan.md#4.1 UH-18；spec.md#AC-57、INV-07。
  */
 public class ReliableConsumer {
@@ -44,9 +44,14 @@ public class ReliableConsumer {
                         topic.topicName(), businessKey, attempt, maxAttempts, ex);
             }
         }
-        deadLetterPublisher.publish(MqTopic.DEAD_LETTER, dedupKey, payload);
-        log.error("MQ 消费达重试上限已转死信 topic={}, key={}, attempts={}",
-                topic.topicName(), businessKey, maxAttempts);
+        try {
+            deadLetterPublisher.publish(MqTopic.DEAD_LETTER, dedupKey, payload);
+            log.error("MQ 消费达重试上限已转死信 topic={}, key={}, attempts={}",
+                    topic.topicName(), businessKey, maxAttempts);
+        } finally {
+            // 释放幂等标记：否则 MQ 重投/人工重试会被当作重复投递静默丢弃，任务永久停留在中间态。
+            idempotentGuard.release(dedupKey);
+        }
         throw lastFailure;
     }
 }

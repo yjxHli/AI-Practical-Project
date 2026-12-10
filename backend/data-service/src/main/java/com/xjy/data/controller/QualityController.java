@@ -3,8 +3,11 @@ package com.xjy.data.controller;
 import com.xjy.data.model.CleanRuleUpdateCommand;
 import com.xjy.data.model.CleanRuleVO;
 import com.xjy.data.model.PageVO;
+import com.xjy.data.model.QualityIssueVO;
 import com.xjy.data.model.QualityLedgerVO;
+import com.xjy.data.model.QualityOverviewVO;
 import com.xjy.data.quality.CleanRuleService;
+import com.xjy.data.quality.QualityIssueService;
 import com.xjy.data.quality.QualityLedgerService;
 import com.xjy.web.Result;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,11 +30,24 @@ public class QualityController {
 
     private final CleanRuleService cleanRuleService;
     private final QualityLedgerService qualityLedgerService;
+    private final QualityIssueService qualityIssueService;
 
     public QualityController(CleanRuleService cleanRuleService,
-                             QualityLedgerService qualityLedgerService) {
+                             QualityLedgerService qualityLedgerService,
+                             QualityIssueService qualityIssueService) {
         this.cleanRuleService = cleanRuleService;
         this.qualityLedgerService = qualityLedgerService;
+        this.qualityIssueService = qualityIssueService;
+    }
+
+    @GetMapping("/overview")
+    public Result<QualityOverviewVO> overview() {
+        return Result.success(qualityIssueService.overview());
+    }
+
+    @GetMapping("/issues")
+    public Result<List<QualityIssueVO>> issues() {
+        return Result.success(qualityIssueService.issues());
     }
 
     @GetMapping("/rules")

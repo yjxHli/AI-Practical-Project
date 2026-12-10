@@ -110,9 +110,9 @@ class QuotaGuardTest {
     }
 
     @Test
-    @DisplayName("AC-71 达预警阈值 80%：按所选通知方式提醒管理员且每月仅提醒一次")
+    @DisplayName("AC-71 达预警阈值 80%：经站内通知提醒管理员且每月仅提醒一次")
     void ac71_warningThreshold_notifiesOncePerMonth() {
-        stubQuota(1000L, "80.00", "EMAIL");
+        stubQuota(1000L, "80.00", "IN_APP");
         when(valueOps.setIfAbsent(WARN_KEY, "1")).thenReturn(true, false);
         when(valueOps.increment(USED_KEY, 300L)).thenReturn(850L, 900L);
 
@@ -121,7 +121,21 @@ class QuotaGuardTest {
 
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
         verify(messagePublisher).publish(eq(MqTopic.AUDIT_LOG), anyString(), payload.capture());
-        assertThat(payload.getValue()).contains("模型配额预警").contains("EMAIL").contains("850");
+        assertThat(payload.getValue()).contains("模型配额预警").contains("IN_APP").contains("850");
+    }
+
+    @Test
+    @DisplayName("AC-71 用量恰好达到预警阈值（80%）：触发一次站内提醒")
+    void ac71_warningThresholdExactBoundary_notifies() {
+        stubQuota(1000L, "80.00", "IN_APP");
+        when(valueOps.setIfAbsent(WARN_KEY, "1")).thenReturn(true);
+        when(valueOps.increment(USED_KEY, 300L)).thenReturn(800L);
+
+        quotaGuard.recordUsage(MODEL_ID, 300L);
+
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(messagePublisher).publish(eq(MqTopic.AUDIT_LOG), anyString(), payload.capture());
+        assertThat(payload.getValue()).contains("模型配额预警").contains("800");
     }
 
     @Test
@@ -137,13 +151,26 @@ class QuotaGuardTest {
     }
 
     @Test
+    @DisplayName("REQ-69 每次实际调用后精确同步当月已用量到 model_quota.used_tokens")
+    void req69_recordUsage_persistsUsedTokens() {
+        stubQuota(1000L, "80.00", "IN_APP");
+        when(valueOps.increment(USED_KEY, 120L)).thenReturn(120L);
+
+        quotaGuard.recordUsage(MODEL_ID, 120L);
+
+        ArgumentCaptor<ModelQuota> captor = ArgumentCaptor.forClass(ModelQuota.class);
+        verify(modelQuotaMapper).updateById(captor.capture());
+        assertThat(captor.getValue().getUsedTokens()).isEqualTo(120L);
+    }
+
+    @Test
     @DisplayName("REQ-69 保存配额配置：按月写入配额/预警阈值/通知方式")
     void req69_updateQuota_persistsCurrentMonth() {
         when(modelConfigMapper.selectById(MODEL_ID)).thenReturn(new ModelConfig());
         when(modelQuotaMapper.selectOne(any())).thenReturn(null);
 
         QuotaVO vo = quotaGuard.updateQuota(MODEL_ID,
-                new QuotaCommand(2_000_000L, new BigDecimal("85"), "EMAIL"));
+                new QuotaCommand(2_000_000L, new BigDecimal("85"), "IN_APP"));
 
         ArgumentCaptor<ModelQuota> captor = ArgumentCaptor.forClass(ModelQuota.class);
         verify(modelQuotaMapper).insert(captor.capture());
@@ -152,7 +179,7 @@ class QuotaGuardTest {
         assertThat(saved.getQuotaMonth()).isEqualTo(MONTH);
         assertThat(saved.getMonthlyTokenQuota()).isEqualTo(2_000_000L);
         assertThat(saved.getAlertThresholdPct()).isEqualByComparingTo("85");
-        assertThat(saved.getNotifyMethod()).isEqualTo("EMAIL");
+        assertThat(saved.getNotifyMethod()).isEqualTo("IN_APP");
         assertThat(vo.quotaMonth()).isEqualTo(MONTH);
     }
 
@@ -208,6 +235,7 @@ class QuotaGuardTest {
                 Arguments.of("配额为 0", new QuotaCommand(0L, new BigDecimal("80"), "IN_APP")),
                 Arguments.of("阈值为负", new QuotaCommand(100L, new BigDecimal("-1"), "IN_APP")),
                 Arguments.of("阈值超界", new QuotaCommand(100L, new BigDecimal("101"), "IN_APP")),
+                Arguments.of("邮件本期不实现", new QuotaCommand(100L, new BigDecimal("80"), "EMAIL")),
                 Arguments.of("通知方式非法", new QuotaCommand(100L, new BigDecimal("80"), "SMS")));
     }
 

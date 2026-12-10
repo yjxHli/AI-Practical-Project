@@ -6,20 +6,24 @@ import {
   createReport,
   fetchAchievements,
   fetchAnnualStats,
+  generateAnnualConclusions,
   fetchReportDetail,
   fetchReports,
   fetchReviewOpinions,
   fetchReviewProgress,
   fetchThreeYear,
+  initiateReportReview,
+  submitReportReview,
   type AchievementItem,
   type AnnualStats,
   type ReportDetail,
   type ReportItem,
   type ReportPage,
-  type ReviewOpinion,
   type ReviewProgress,
+  type ReviewOpinion,
   type ThreeYearStats
 } from '../api/reports'
+import { fetchSuggestions } from '../api/suggestions'
 import { ROLES } from '../composables/usePermission'
 import { useAuthStore } from '../stores/auth'
 import ReportsView from './ReportsView.vue'
@@ -35,13 +39,18 @@ const { pushMock } = vi.hoisted(() => ({ pushMock: vi.fn() }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
 
+vi.mock('../api/suggestions', () => ({ fetchSuggestions: vi.fn() }))
+
 vi.mock('../api/reports', () => ({
   fetchReports: vi.fn(),
   createReport: vi.fn(),
   fetchReportDetail: vi.fn(),
   fetchAnnualStats: vi.fn(),
+  generateAnnualConclusions: vi.fn(),
   fetchThreeYear: vi.fn(),
   fetchReviewProgress: vi.fn(),
+  submitReportReview: vi.fn(),
+  initiateReportReview: vi.fn(),
   fetchReviewOpinions: vi.fn(),
   addReviewOpinion: vi.fn(),
   fetchAchievements: vi.fn()
@@ -51,11 +60,15 @@ const reportsMock = vi.mocked(fetchReports)
 const createMock = vi.mocked(createReport)
 const detailMock = vi.mocked(fetchReportDetail)
 const annualMock = vi.mocked(fetchAnnualStats)
+const generateConclusionsMock = vi.mocked(generateAnnualConclusions)
 const threeYearMock = vi.mocked(fetchThreeYear)
 const progressMock = vi.mocked(fetchReviewProgress)
+const reportReviewMock = vi.mocked(submitReportReview)
+const initiateReviewMock = vi.mocked(initiateReportReview)
 const opinionsMock = vi.mocked(fetchReviewOpinions)
 const addOpinionMock = vi.mocked(addReviewOpinion)
 const achievementsMock = vi.mocked(fetchAchievements)
+const suggestionsMock = vi.mocked(fetchSuggestions)
 
 const REPORT_ITEM: ReportItem = {
   id: 1,
@@ -126,13 +139,15 @@ const PROGRESS: ReviewProgress = {
       reportReviewStage: '院内汇总与初审',
       reviewStatus: '已完成',
       reviewTime: '2026-11-20 10:00:00',
-      reviewer: '张三'
+      reviewer: '张三',
+      opinion: null
     },
     {
       reportReviewStage: '外部专家评审',
       reviewStatus: '进行中',
       reviewTime: null,
-      reviewer: '李四'
+      reviewer: '李四',
+      opinion: null
     }
   ]
 }
@@ -154,21 +169,46 @@ const ACHIEVEMENTS: AchievementItem[] = [
   }
 ]
 
-async function mountView(role: string = ROLES.DATA_ANALYST): Promise<VueWrapper> {
+const EMPTY_PROGRESS: ReviewProgress = {
+  expertCount: null,
+  opinionDeadline: null,
+  viewed: false,
+  stages: []
+}
+
+async function mountView(
+  role: string = ROLES.DATA_ANALYST,
+  permissions: string[] = [],
+  progress: ReviewProgress = PROGRESS
+): Promise<VueWrapper> {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore(pinia)
-  auth.user = { role, permissions: [], dataScope: '全校', city: '南京' }
+  auth.user = { role, permissions, dataScope: '全校', city: '南京' }
   auth.token = 'jwt-token'
 
   reportsMock.mockResolvedValue(REPORT_PAGE)
   detailMock.mockResolvedValue(DETAIL)
   annualMock.mockResolvedValue(ANNUAL)
   threeYearMock.mockResolvedValue(THREE_YEAR)
-  progressMock.mockResolvedValue(PROGRESS)
+  progressMock.mockResolvedValue(progress)
   opinionsMock.mockResolvedValue(OPINIONS)
   achievementsMock.mockResolvedValue(ACHIEVEMENTS)
   createMock.mockResolvedValue(REPORT_ITEM)
+  suggestionsMock.mockResolvedValue({
+    stats: {
+      total: 0,
+      directionCount: 0,
+      courseContentCount: 0,
+      skillPointCount: 0,
+      highPriorityCount: 0,
+      directionNewCount: 0,
+      directionOptimizeCount: 0,
+      courseNewCount: 0,
+      courseRefactorCount: 0
+    },
+    items: []
+  })
   addOpinionMock.mockResolvedValue({
     expertName: '王教授',
     opinionText: '建议补充数据来源',
@@ -205,6 +245,73 @@ describe('ReportsView 报告与成果', () => {
       })
     )
     expect(reportsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-63 报告评审：当前阶段通过后调用评审接口并关闭弹窗', async () => {
+    const wrapper = await mountView(ROLES.MAJOR_LEADER, ['报告审阅'])
+    expect(wrapper.find('[data-testid="report-review-actions"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="report-review-approve"]').trigger('click')
+    expect(wrapper.find('[data-testid="report-review-modal"]').exists()).toBe(true)
+    reportReviewMock.mockResolvedValue(PROGRESS)
+    await wrapper.get('[data-testid="report-review-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(reportReviewMock).toHaveBeenCalledWith(1, { action: 'APPROVE', opinion: '' })
+    expect(wrapper.find('[data-testid="report-review-modal"]').exists()).toBe(false)
+  })
+
+  it('AC-63 报告评审驳回：未填写意见时拦截并提示', async () => {
+    const wrapper = await mountView(ROLES.MAJOR_LEADER, ['报告审阅'])
+    await wrapper.get('[data-testid="report-review-reject"]').trigger('click')
+    await wrapper.get('[data-testid="report-review-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="report-review-error"]').text()).toContain('驳回须填写评审意见')
+    expect(reportReviewMock).not.toHaveBeenCalled()
+  })
+
+  it('AC-63 历史报告无评审进度：展示发起评审并调用初始化接口', async () => {
+    const wrapper = await mountView(ROLES.DATA_ANALYST, ['报告编制'], EMPTY_PROGRESS)
+    expect(wrapper.find('[data-testid="report-review-initiate"]').exists()).toBe(true)
+
+    initiateReviewMock.mockResolvedValue(PROGRESS)
+    await wrapper.get('[data-testid="report-review-initiate"]').trigger('click')
+    await flushPromises()
+
+    expect(initiateReviewMock).toHaveBeenCalledWith(1)
+  })
+
+  it('AC-63 无报告审阅权限时不展示阶段操作', async () => {
+    const wrapper = await mountView(ROLES.AUDITOR, [])
+    expect(wrapper.find('[data-testid="report-review-actions"]').exists()).toBe(false)
+  })
+
+  it('AC-63 数据分析员无校领导审阅权限：当前阶段不展示操作', async () => {
+    const wrapper = await mountView(ROLES.DATA_ANALYST, ['报告编制'])
+    expect(wrapper.find('[data-testid="report-review-actions"]').exists()).toBe(false)
+  })
+
+  it('AC-61 数据分析员生成年度关键结论：调用生成接口并原地刷新列表', async () => {
+    const wrapper = await mountView()
+    generateConclusionsMock.mockResolvedValue([
+      { conclusion: '建议执行率稳步提升', supportMetric: '建议执行率 75.0%（3/4）', jumpRef: '/suggestions' },
+      { conclusion: '课程更新任务有序推进', supportMetric: '课程更新完成率 60.0%', jumpRef: '/courses' }
+    ])
+
+    await wrapper.get('[data-testid="annual-conclusion-generate"]').trigger('click')
+    await flushPromises()
+
+    expect(generateConclusionsMock).toHaveBeenCalledWith(new Date().getFullYear())
+    const conclusions = wrapper.findAll('[data-testid="annual-conclusion"]')
+    expect(conclusions).toHaveLength(2)
+    expect(conclusions[0].text()).toContain('建议执行率稳步提升')
+    expect(conclusions[1].text()).toContain('课程更新任务有序推进')
+  })
+
+  it('AC-61 非数据分析员不展示年度关键结论生成入口', async () => {
+    const wrapper = await mountView(ROLES.AUDITOR)
+    expect(wrapper.find('[data-testid="annual-conclusion-generate"]').exists()).toBe(false)
   })
 
   it('AC-32 缺少报告名称时显式提示，不发起编制', async () => {

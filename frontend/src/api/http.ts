@@ -92,7 +92,7 @@ function toApiError(error: AxiosError): ApiError {
 }
 
 http.interceptors.response.use(
-  (response: AxiosResponse) => {
+  (response: AxiosResponse): any => {
     if (response.config.responseType === 'blob') {
       return response
     }

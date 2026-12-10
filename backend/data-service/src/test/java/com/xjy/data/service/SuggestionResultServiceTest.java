@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * T241：建议结果落库测试（类型/状态归一、证据与置信度保留、非法输入显式失败）。
@@ -53,6 +54,29 @@ class SuggestionResultServiceTest {
         assertThat(entity.getStatus()).isEqualTo("PENDING");
         assertThat(entity.getSourceType()).isEqualTo("AI");
         assertThat(entity.getVersion()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("AC-25 同一编号重复落库：复用既有记录并更新内容，保留已确认状态（同日重跑幂等）")
+    void ac25_duplicateCodeUpdatesExistingAndKeepsStatus() {
+        SuggestionEntity existing = new SuggestionEntity();
+        existing.setId(99L);
+        existing.setSuggestionCode("ADJ-20261201-001");
+        existing.setStatus("CONFIRMED");
+        existing.setVersion(3);
+        when(suggestionMapper.findByCode("ADJ-20261201-001")).thenReturn(existing);
+
+        service.persist(List.of(item("ADJ-20261201-001", "知识技能点", "高优先级",
+                "新增技能点：Java", "重试后的描述", List.of("依据"), List.of("Java"), "88.5%", "待确认")));
+
+        ArgumentCaptor<SuggestionEntity> captor = ArgumentCaptor.forClass(SuggestionEntity.class);
+        verify(suggestionMapper).updateContent(captor.capture());
+        verify(suggestionMapper, never()).insert(any());
+        SuggestionEntity updated = captor.getValue();
+        assertThat(updated.getId()).isEqualTo(99L);
+        assertThat(updated.getDescription()).isEqualTo("重试后的描述");
+        assertThat(updated.getStatus()).isEqualTo("CONFIRMED");
+        assertThat(updated.getVersion()).isEqualTo(3);
     }
 
     @Test

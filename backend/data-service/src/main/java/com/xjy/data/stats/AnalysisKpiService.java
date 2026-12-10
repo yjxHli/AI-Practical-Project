@@ -3,6 +3,7 @@ package com.xjy.data.stats;
 import com.xjy.data.mapper.JobDetailMapper;
 import com.xjy.data.mapper.SkillRankingMapper;
 import com.xjy.data.mapper.StatsMapper;
+import com.xjy.data.mapper.TalentSupplyMapper;
 import com.xjy.data.model.AiCollabVO;
 import com.xjy.data.model.AnalysisKpiVO;
 import com.xjy.data.model.EnterpriseCoverageVO;
@@ -44,6 +45,7 @@ public class AnalysisKpiService {
     private final JobDetailMapper jobDetailMapper;
     private final StatsMapper statsMapper;
     private final ShortageService shortageService;
+    private final TalentSupplyMapper talentSupplyMapper;
 
     public AnalysisKpiService(DashboardService dashboardService,
                               AiCollabService aiCollabService,
@@ -52,7 +54,8 @@ public class AnalysisKpiService {
                               SkillHeatCalculator skillHeatCalculator,
                               JobDetailMapper jobDetailMapper,
                               StatsMapper statsMapper,
-                              ShortageService shortageService) {
+                              ShortageService shortageService,
+                              TalentSupplyMapper talentSupplyMapper) {
         this.dashboardService = dashboardService;
         this.aiCollabService = aiCollabService;
         this.enterpriseCoverageService = enterpriseCoverageService;
@@ -61,6 +64,7 @@ public class AnalysisKpiService {
         this.jobDetailMapper = jobDetailMapper;
         this.statsMapper = statsMapper;
         this.shortageService = shortageService;
+        this.talentSupplyMapper = talentSupplyMapper;
     }
 
     public AnalysisKpiVO kpi(DashboardFilter filter) {
@@ -83,8 +87,22 @@ public class AnalysisKpiService {
             jobCategory,
             computeRecruitCycle(filter),
             computeCourseCoverage(filter, labelingInProgress),
+            computeSupplyDemand(filter, jobDemand.totalJobs()),
             jobDemand.totalJobs(),
             SAMPLE_NOTE);
+    }
+
+    /** 人才供需比（演示口径）：岗位需求量 ÷ 周期内人才供给人数；供给缺失时显式不可计算。 */
+    private AnalysisKpiVO.SupplyDemandKpi computeSupplyDemand(DashboardFilter filter, long demand) {
+        long supply = talentSupplyMapper.sumSupply(filter.periodStart(), filter.periodEnd());
+        if (demand <= 0) {
+            return new AnalysisKpiVO.SupplyDemandKpi(false, null, 0, supply, "当前周期无岗位需求");
+        }
+        if (supply <= 0) {
+            return new AnalysisKpiVO.SupplyDemandKpi(false, null, demand, 0, "暂无人才供给演示数据");
+        }
+        return new AnalysisKpiVO.SupplyDemandKpi(true, round1((double) demand / supply), demand, supply,
+            "岗位需求 : 人才供给（演示数据）");
     }
 
     /** 平均招聘周期近似：发布日期 → 导入/采集时间的平均天数，无可用样本返回 null。 */

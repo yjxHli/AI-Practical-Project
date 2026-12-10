@@ -65,8 +65,19 @@ export interface ManualRecord {
   sourceUrl: string
 }
 
+export interface CollectStats {
+  enabledTaskCount: number
+  todayExecutionCount: number
+  manualRecordCount: number
+}
+
 export function fetchCollectTasks(): Promise<CollectTask[]> {
   return request<CollectTask[]>({ url: '/collect-tasks', method: 'get' })
+}
+
+/** 采集页统计卡：启用任务数 / 今日执行次数 / 补录记录数。 */
+export function fetchCollectStats(): Promise<CollectStats> {
+  return request<CollectStats>({ url: '/collect-tasks/stats', method: 'get' })
 }
 
 export function createCollectTask(command: CollectTaskCommand): Promise<CollectTask> {

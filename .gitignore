@@ -7,6 +7,7 @@ dist/
 build/
 *.class
 *.jar
+*.tar
 
 # 测试产物
 test-results/
@@ -17,13 +18,17 @@ coverage/
 logs/
 *.log
 backup/
-backend/*/data/storage/
+backend/*/data/
 test-data/
+
+# 本地对话记录（可能含开发口令与过程信息）
+ai对话/
 
 # 本地环境与敏感文件
 .env
 .env.local
 .env.*.local
+.dev-secrets.env
 *.key
 deploy/nginx/certs/
 

@@ -131,7 +131,7 @@ public class TaggingConsumer {
                                 null, null))
                         .toList();
         TaggingResultMessage failure = new TaggingResultMessage(message.taskCode(), "FAILED",
-                records, List.of(), rootMessage(cause));
+                records, List.of(), rootMessage(cause), businessKey);
         try {
             messagePublisher.publish(MqTopic.AI_TAGGING_RESULT, businessKey,
                     objectMapper.writeValueAsString(failure));
@@ -362,7 +362,7 @@ public class TaggingConsumer {
                                List<TaggingRecordResult> records,
                                Iterable<CompanyTagResult> companies) {
         TaggingResultMessage message = new TaggingResultMessage(taskCode, "COMPLETED",
-                List.copyOf(records), toList(companies), null);
+                List.copyOf(records), toList(companies), null, businessKey);
         try {
             messagePublisher.publish(MqTopic.AI_TAGGING_RESULT, businessKey,
                     objectMapper.writeValueAsString(message));
@@ -429,12 +429,12 @@ public class TaggingConsumer {
         return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 
-    /** 打标任务消息（批次 taskCode 为业务键；手工补录按首条记录主键 MANUAL-{recordId}）。 */
-    public record TaggingTaskMessage(String taskCode, List<TaggingRecord> records) {
+    /** 打标任务消息（批次 businessKey=taskCode#taskId；手工补录按首条记录主键 MANUAL-{recordId}）。 */
+    public record TaggingTaskMessage(String taskCode, Long taskId, List<TaggingRecord> records) {
 
         public String businessKey() {
             if (taskCode != null && !taskCode.isBlank()) {
-                return taskCode;
+                return taskId == null ? taskCode : taskCode + "#" + taskId;
             }
             if (records != null && !records.isEmpty() && records.get(0) != null
                     && records.get(0).recordId() > 0) {
@@ -449,10 +449,11 @@ public class TaggingConsumer {
                                 String jobName, String jobDescription) {
     }
 
-    /** 打标结果回执（data-service 消费后回写 tagging_status/标签/企业标记）。 */
+    /** 打标结果回执（data-service 消费后回写 tagging_status/标签/企业标记）；dedupKey 与任务消息业务键一致。 */
     public record TaggingResultMessage(String taskCode, String status,
                                        List<TaggingRecordResult> records,
-                                       List<CompanyTagResult> companies, String errorMessage) {
+                                       List<CompanyTagResult> companies, String errorMessage,
+                                       String dedupKey) {
     }
 
     public record TaggingRecordResult(long recordId, SkillTags skillTags, int aiCollabFlag,

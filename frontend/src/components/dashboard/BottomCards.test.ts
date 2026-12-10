@@ -63,15 +63,21 @@ const DATA: BottomCardsData = {
     records: [
       {
         jobName: 'Java开发',
+        jobFamily: '软件研发',
         demandCount: 100,
         yoy: { computable: true, percent: 25.0 },
-        coreSkills: ['Java', 'Spring', 'MySQL']
+        coreSkills: ['Java', 'Spring', 'MySQL'],
+        shortageIndex: 92,
+        shortageStatus: '紧缺'
       },
       {
         jobName: '测试工程师',
+        jobFamily: '测试运维',
         demandCount: 40,
         yoy: { computable: false, percent: null },
-        coreSkills: ['Selenium']
+        coreSkills: ['Selenium'],
+        shortageIndex: 55,
+        shortageStatus: '平稳'
       }
     ]
   },
@@ -116,7 +122,7 @@ function decodedHref(wrapper: Awaited<ReturnType<typeof mountCards>>, testId: st
 describe('BottomCards', () => {
   it('加载态与空态显式占位', async () => {
     const loading = await mountCards({ loading: true })
-    expect(loading.get('[data-testid="bottom-cards-loading"]').exists()).toBe(true)
+    expect(loading.find('[data-testid="bottom-cards-loading"]').exists()).toBe(true)
     expect(loading.find('[data-testid="bottom-card-skill-ranking"]').exists()).toBe(false)
 
     const empty = await mountCards({ data: null, empty: true })
@@ -131,8 +137,8 @@ describe('BottomCards', () => {
     expect(items[0].text()).toContain('Java')
     expect(items[0].text()).toContain('92.5')
     expect(items[0].text()).toContain('+100.0%')
-    expect(items[1].get('[data-testid="skill-ranking-growth"]').text()).toBe('0.0%')
-    expect(wrapper.get('[data-testid="skill-ranking-new"]').text()).toBe('新晋')
+    expect(items[1].find('[data-testid="skill-ranking-growth"]').exists()).toBe(false)
+    expect(items[1].get('[data-testid="skill-ranking-new"]').text()).toBe('新晋')
 
     const href = decodedHref(wrapper, 'skill-ranking-view-all')
     expect(href).toContain('/analysis')
@@ -159,7 +165,7 @@ describe('BottomCards', () => {
     expect(wrapper.findAll('[data-testid="region-city"]')).toHaveLength(6)
     const local = wrapper.findAll('[data-testid="region-local"]')
     expect(local).toHaveLength(1)
-    expect(local[0].text()).toBe('【本地】')
+    expect(local[0].text()).toBe('本地')
     expect(wrapper.get('[data-testid="region-local"]').element.closest('[data-testid="region-city"]')?.textContent)
       .toContain('南京')
     expect(wrapper.get('[data-testid="region-conclusion"]').text())
@@ -176,20 +182,31 @@ describe('BottomCards', () => {
     expect(hrefs[3]).toContain('periodValue=2026Q3')
   })
 
-  it('AC-37 岗位需求明细：需求量降序展示、同比无法计算、无紧缺指数/状态列', async () => {
+  it('AC-37 岗位需求明细：岗位族、同比无法计算、不展示紧缺指数与状态列', async () => {
     const wrapper = await mountCards()
 
     const rows = wrapper.findAll('[data-testid="job-detail-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('Java开发')
+    expect(rows[0].text()).toContain('软件研发')
     expect(rows[0].text()).toContain('100')
     expect(rows[0].text()).toContain('25.0%')
+    expect(rows[0].find('[data-testid="job-detail-shortage"]').exists()).toBe(false)
+    expect(rows[0].find('[data-testid="job-detail-status"]').exists()).toBe(false)
     expect(rows[1].get('[data-testid="job-detail-yoy"]').text()).toBe('无法计算')
     expect(wrapper.text()).not.toContain('紧缺指数')
-    expect(wrapper.find('[data-testid="job-detail-status"]').exists()).toBe(false)
+  })
 
-    const href = decodedHref(wrapper, 'job-detail-enter')
-    expect(href).toContain('jobName=Java开发')
+  it('AC-37 岗位需求明细分页：下一页/上一页触发分页事件', async () => {
+    const wrapper = await mountCards()
+
+    expect(wrapper.get('[data-testid="job-detail-page-text"]').text()).toContain('第 1 / 3 页')
+    await wrapper.get('[data-testid="job-detail-next-page"]').trigger('click')
+    expect(wrapper.emitted('job-page-change')?.[0]).toEqual([2])
+
+    await wrapper.setProps({ jobPage: 2 })
+    await wrapper.get('[data-testid="job-detail-prev-page"]').trigger('click')
+    expect(wrapper.emitted('job-page-change')?.[1]).toEqual([1])
   })
 
   it('AC-38 数据覆盖与质量卡：导入渠道、质量百分比与报告下载入口', async () => {
@@ -200,8 +217,8 @@ describe('BottomCards', () => {
     expect(wrapper.findAll('[data-testid="quality-channel"]')).toHaveLength(3)
     expect(wrapper.findAll('.quality-bar-fill')).toHaveLength(3)
     expect(wrapper.get('[data-testid="quality-score"]').text()).toBe('62.0%')
-    expect(wrapper.get('[data-testid="quality-download"]').attributes('href'))
-      .toBe('/api/v1/data/reports/data-quality')
+    expect(wrapper.get('[data-testid="quality-download"]').attributes('href')).toBe('#')
+    expect(wrapper.get('[data-testid="quality-download"]').text()).toContain('下载数据质量报告')
   })
 
   it('AC-38 数据覆盖与质量卡：最近导入任务展示文件名与状态', async () => {

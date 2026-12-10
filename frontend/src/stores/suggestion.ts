@@ -22,6 +22,7 @@ import { useAsyncState, toAsyncError, type AsyncErrorState } from '../composable
 export interface SuggestionFilterState {
   type: string
   status: string
+  reportId: number | null
 }
 
 /** 轮询参数：测试可注入 sleep 消除真实等待，生产使用默认间隔。 */
@@ -38,10 +39,14 @@ function defaultSleep(ms: number): Promise<void> {
 }
 
 export const useSuggestionStore = defineStore('suggestion', () => {
-  const filter = reactive<SuggestionFilterState>({ type: '', status: '' })
+  const filter = reactive<SuggestionFilterState>({ type: '', status: '', reportId: null })
 
   const listState = useAsyncState<SuggestionList>(() =>
-    fetchSuggestions({ type: filter.type || undefined, status: filter.status || undefined })
+    fetchSuggestions({
+      type: filter.type || undefined,
+      status: filter.status || undefined,
+      reportId: filter.reportId ?? undefined
+    })
   )
   const stats = computed(() => listState.data.value?.stats ?? null)
   const items = computed(() => listState.data.value?.items ?? [])
@@ -146,6 +151,7 @@ export const useSuggestionStore = defineStore('suggestion', () => {
   function resetFilter(): void {
     filter.type = ''
     filter.status = ''
+    filter.reportId = null
   }
 
   async function loadList(): Promise<void> {

@@ -13,6 +13,7 @@ public record AnalysisKpiVO(
     JobCategoryKpi jobCategory,
     RecruitCycleKpi recruitCycle,
     CourseCoverageKpi courseCoverage,
+    SupplyDemandKpi supplyDemand,
     long effectiveSampleCount,
     String sampleNote) {
 
@@ -39,6 +40,14 @@ public record AnalysisKpiVO(
         long labeledJobCount,
         String note,
         boolean labelingInProgress) {
+    }
+
+    /**
+     * 人才供需比 KPI（演示口径）：岗位需求量 ÷ 周期内人才供给人数，ratio = 1 : N。
+     * 供给取自演示表 talent_supply_demo；无供给数据时 computable=false、ratio 为 null，前端显式“无法计算”。
+     */
+    public record SupplyDemandKpi(boolean computable, Double ratio, long demandCount,
+                                  long supplyCount, String note) {
     }
 
     /**

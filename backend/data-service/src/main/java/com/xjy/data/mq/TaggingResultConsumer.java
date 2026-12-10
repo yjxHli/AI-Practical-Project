@@ -6,6 +6,7 @@ import com.xjy.data.mapper.ImportTaskMapper;
 import com.xjy.data.mapper.TaggingResultMapper;
 import com.xjy.data.model.JobTagEntity;
 import com.xjy.data.service.StandardTagMatcher;
+import com.xjy.data.stats.DashboardCache;
 import com.xjy.mq.IdempotentGuard;
 import com.xjy.mq.MessagePublisher;
 import com.xjy.mq.MqTopic;
@@ -45,7 +46,7 @@ public class TaggingResultConsumer {
     private static final String TAG_TYPE_ENGINEERING = "工程能力";
     private static final Set<String> AI_COLLAB_SUBTYPES = Set.of("AI_APP_DEV", "AI_TEST_OPS");
     private static final Set<String> JOB_FAMILIES =
-            Set.of("SOFTWARE_RD", "DATA_AI", "TEST_OPS");
+            Set.of("SOFTWARE_RD", "DATA_AI", "TEST_OPS", "PRODUCT_DESIGN");
     private static final String DEFAULT_FAILURE_MESSAGE = "AI 打标失败";
 
     private final ObjectMapper objectMapper;
@@ -53,6 +54,7 @@ public class TaggingResultConsumer {
     private final ImportTaskMapper importTaskMapper;
     private final StandardTagMatcher standardTagMatcher;
     private final ReliableConsumer reliableConsumer;
+    private final DashboardCache dashboardCache;
     private final Clock clock;
 
     @Autowired
@@ -60,13 +62,15 @@ public class TaggingResultConsumer {
                                  ImportTaskMapper importTaskMapper,
                                  StandardTagMatcher standardTagMatcher,
                                  MessagePublisher messagePublisher,
-                                 IdempotentGuard idempotentGuard, Clock clock) {
+                                 IdempotentGuard idempotentGuard,
+                                 DashboardCache dashboardCache, Clock clock) {
         this.objectMapper = objectMapper;
         this.taggingResultMapper = taggingResultMapper;
         this.importTaskMapper = importTaskMapper;
         this.standardTagMatcher = standardTagMatcher;
         this.reliableConsumer =
                 new ReliableConsumer(idempotentGuard, messagePublisher, MAX_ATTEMPTS);
+        this.dashboardCache = dashboardCache;
         this.clock = clock;
     }
 
@@ -91,11 +95,14 @@ public class TaggingResultConsumer {
     private void handle(TaggingResultMessage message) {
         if (STATUS_COMPLETED.equals(message.status())) {
             TaggingMetrics metrics = apply(message);
+            // 打标完成立即失效看板缓存，避免统计最长延迟 60 秒才更新。
+            dashboardCache.invalidate();
             log.info("打标回执落位完成 taskCode={}, metrics={}", message.businessKey(), metrics);
             return;
         }
         if (STATUS_FAILED.equals(message.status())) {
             markFailed(message);
+            dashboardCache.invalidate();
             return;
         }
         throw new IllegalArgumentException("打标回执状态非法：" + message.status());
@@ -243,7 +250,7 @@ public class TaggingResultConsumer {
         }
         String normalized = jobFamily.trim();
         if (!JOB_FAMILIES.contains(normalized)) {
-            throw new IllegalArgumentException("岗位族编码非法（仅 SOFTWARE_RD/DATA_AI/TEST_OPS）："
+            throw new IllegalArgumentException("岗位族编码非法（仅 SOFTWARE_RD/DATA_AI/TEST_OPS/PRODUCT_DESIGN）："
                     + jobFamily + ", recordId=" + recordId);
         }
         return normalized;
@@ -319,19 +326,23 @@ public class TaggingResultConsumer {
         return value != null && !value.isBlank();
     }
 
-    /** 打标回执消息（与 ai-service 的 ai-tagging-result 契约一致）。 */
+    /** 打标回执消息（与 ai-service 的 ai-tagging-result 契约一致）；dedupKey 与任务消息业务键一致。 */
     public record TaggingResultMessage(String taskCode, String status,
                                        List<RecordResult> records,
-                                       List<CompanyResult> companies, String errorMessage) {
+                                       List<CompanyResult> companies, String errorMessage,
+                                       String dedupKey) {
 
         public String businessKey() {
+            if (dedupKey != null && !dedupKey.isBlank()) {
+                return dedupKey;
+            }
             if (taskCode != null && !taskCode.isBlank()) {
                 return taskCode;
             }
             if (records != null && !records.isEmpty() && records.get(0) != null) {
                 return "MANUAL-" + records.get(0).recordId();
             }
-            throw new IllegalArgumentException("打标回执缺少批次业务键 taskCode/记录主键");
+            throw new IllegalArgumentException("打标回执缺少批次业务键 dedupKey/taskCode/记录主键");
         }
     }
 

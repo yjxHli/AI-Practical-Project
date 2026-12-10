@@ -29,6 +29,8 @@ public class AuthFilter implements GlobalFilter, Ordered {
 
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String LOGIN_PATH = "/api/v1/auth/login";
+    /** 登录页品牌统计为公开只读聚合数据，未登录也须可访问（REQ-28/AC-33）。 */
+    private static final String BRAND_STATS_PATH = "/api/v1/brand/";
 
     private final JwtCodec jwtCodec;
     private final ReactiveTokenBlacklist tokenBlacklist;
@@ -43,7 +45,8 @@ public class AuthFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (LOGIN_PATH.equals(exchange.getRequest().getURI().getPath())) {
+        String path = exchange.getRequest().getURI().getPath();
+        if (LOGIN_PATH.equals(path) || path.startsWith(BRAND_STATS_PATH)) {
             return chain.filter(exchange);
         }
         String authorization = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);

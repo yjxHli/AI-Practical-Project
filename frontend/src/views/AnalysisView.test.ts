@@ -38,6 +38,16 @@ vi.mock('../api/dashboard', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/dashboard')>()
   return {
     ...actual,
+    fetchFilterOptions: vi.fn().mockResolvedValue({
+      regions: ['上海市', '江苏省', '浙江省', '南京市', '杭州市'],
+      industries: ['软件和信息技术', '人工智能'],
+      jobFamilies: [
+        { value: 'SOFTWARE_RD', label: '软件研发' },
+        { value: 'DATA_AI', label: '数据与 AI' },
+        { value: 'TEST_OPS', label: '测试运维' },
+        { value: 'PRODUCT_DESIGN', label: '产品设计' }
+      ]
+    }),
     fetchLatestPeriod: vi.fn().mockResolvedValue({
       latestPublishDate: null,
       periodType: null,
@@ -139,6 +149,13 @@ const KPI: AnalysisKpi = {
     coveredJobCount: 51,
     labeledJobCount: 120,
     note: null
+  },
+  supplyDemand: {
+    computable: true,
+    ratio: 2.4,
+    demandCount: 1200,
+    supplyCount: 500,
+    note: '岗位需求 : 人才供给（演示数据）'
   },
   effectiveSampleCount: 1200,
   sampleNote: '时间归属=招聘需求发布时间'
@@ -288,15 +305,16 @@ describe('AnalysisView 岗位与技能分析', () => {
   it('AC-41 4 张 KPI 卡：需求总量/重点岗位类别/平均招聘周期/人才供需比', async () => {
     const wrapper = await mountView()
 
-    expect(wrapper.get('[data-testid="kpi-job-demand"]').text()).toContain('1200')
+    expect(wrapper.get('[data-testid="kpi-job-demand"]').text()).toContain('1,200')
     expect(wrapper.get('[data-testid="kpi-job-demand-yoy"]').text()).toBe('20.0%')
     expect(wrapper.get('[data-testid="kpi-job-demand-pop"]').text()).toBe('无法计算')
     expect(wrapper.get('[data-testid="kpi-job-category"]').text()).toBe('86')
     expect(wrapper.get('[data-testid="kpi-job-category-detail"]').text()).toContain('新增 7 类')
     expect(wrapper.get('[data-testid="kpi-recruit-cycle"]').text()).toBe('18.5 天')
     expect(wrapper.get('[data-testid="kpi-recruit-cycle-note"]').text()).toContain('导入时间')
-    expect(wrapper.get('[data-testid="kpi-supply-demand"]').text()).toBe('无法计算')
+    expect(wrapper.get('[data-testid="kpi-supply-demand"]').text()).toBe('1 : 2.4')
     expect(wrapper.get('[data-testid="kpi-supply-demand-note"]').text()).toContain('人才供给')
+    expect(wrapper.get('[data-testid="kpi-supply-demand-detail"]').text()).toContain('需求 1,200')
     expect(wrapper.get('[data-testid="analysis-disclaimer"]').text()).toContain('仅供专业建设参考')
   })
 
@@ -308,16 +326,16 @@ describe('AnalysisView 岗位与技能分析', () => {
     await wrapper.get('[data-testid="tab-skill-trend"]').trigger('click')
     await flushPromises()
     expect(skillTrendMock).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('[data-testid="skill-trend-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="skill-trend-panel"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="tab-skill-job"]').trigger('click')
     await flushPromises()
     expect(matrixMock).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('[data-testid="matrix-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="matrix-panel"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="tab-prediction"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="prediction-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="prediction-panel"]').exists()).toBe(true)
   })
 
   it('AC-42 紧缺指数阈值筛选与岗位/技能双向条件下发', async () => {
@@ -405,7 +423,7 @@ describe('AnalysisView 岗位与技能分析', () => {
     expect(wrapper.get('[data-testid="matrix-row-0"]').text()).toContain('0.80')
     const heatCell = wrapper.get('[data-testid="matrix-heat-cell"]')
     expect(heatCell.attributes('style')).toMatch(/background:\s*(rgb|#)/)
-    expect(wrapper.get('[data-testid="matrix-heat-legend"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="matrix-heat-legend"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="ability-combination"]').text()).toContain('核心能力')
 
     await wrapper.get('[data-testid="insight-to-suggestion"]').trigger('click')

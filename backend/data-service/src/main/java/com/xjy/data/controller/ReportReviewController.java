@@ -1,5 +1,7 @@
 package com.xjy.data.controller;
 
+import com.xjy.context.UserContext;
+import com.xjy.data.model.ReportReviewCmd;
 import com.xjy.data.model.ReviewOpinionCmd;
 import com.xjy.data.model.ReviewOpinionVO;
 import com.xjy.data.model.ReviewProgressVO;
@@ -36,6 +38,19 @@ public class ReportReviewController {
     @GetMapping("/{id}/review-opinions")
     public Result<List<ReviewOpinionVO>> opinions(@PathVariable long id) {
         return Result.success(reportReviewService.opinions(id));
+    }
+
+    /** 当前评审阶段通过/驳回（按阶段校验权限；驳回须填写意见）。 */
+    @PostMapping("/{id}/review")
+    public Result<ReviewProgressVO> review(@PathVariable long id,
+                                           @RequestBody ReportReviewCmd cmd) {
+        return Result.success(reportReviewService.review(id, cmd, UserContext.current()));
+    }
+
+    /** 发起报告评审：为未初始化的历史报告补写四级评审进度（幂等）。 */
+    @PostMapping("/{id}/review/initiate")
+    public Result<ReviewProgressVO> initiate(@PathVariable long id) {
+        return Result.success(reportReviewService.initiate(id, UserContext.current()));
     }
 
     @PostMapping("/{id}/review-opinions")

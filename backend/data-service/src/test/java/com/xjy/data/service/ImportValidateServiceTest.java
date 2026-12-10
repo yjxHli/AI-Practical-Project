@@ -99,7 +99,7 @@ class ImportValidateServiceTest {
         Map<String, String> payload =
                 validPayload("B公司", "Java开发工程师", "南京", "2026-11-01", "互联网");
         payload.put("jobTags", "Java、Spring Boot; Python Java");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(row(2, payload)));
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(row(2, payload)));
 
         service.validateAndIngest(TASK_ID);
 
@@ -122,7 +122,7 @@ class ImportValidateServiceTest {
         Map<String, String> payload =
                 validPayload("B公司", "Java开发工程师", "南京", "2026-11-01", "互联网");
         payload.put("jobTags", "Java、Spring");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(row(2, payload)));
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(row(2, payload)));
         when(taggingResultMapper.countImportedTag(anyLong(), eq("Java"), eq("技能"))).thenReturn(1);
 
         service.validateAndIngest(TASK_ID);
@@ -135,7 +135,7 @@ class ImportValidateServiceTest {
     @Test
     @DisplayName("AC-55 校验入库完成：数据版本（任务编码）记入审计日志")
     void ac55_ingestRecordsDataVersionAudit() throws Exception {
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("A公司", "Java开发工程师", "南京", "2026-11-01", "互联网"))));
 
         service.validateAndIngest(TASK_ID);
@@ -146,7 +146,7 @@ class ImportValidateServiceTest {
     @Test
     @DisplayName("AC-57 校验入库完成→状态分析中→投递打标任务（批次业务键=任务编码）")
     void ac57_ingestDispatchesTaggingTask() throws Exception {
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("A公司", "Java开发工程师", "南京", "2026-11-01", "互联网"))));
 
         service.validateAndIngest(TASK_ID);
@@ -160,7 +160,7 @@ class ImportValidateServiceTest {
     @Test
     @DisplayName("AC-56 校验入库：文件行业优先，缺省取企业行业回填 industry_category；通过入正式表并转分析中")
     void ac56_validRows_industryFileFirstThenCompanyFallback() throws Exception {
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("A公司", "Java开发工程师", "南京", "2026-11-01", "互联网")),
                 row(3, validPayload("B公司", "测试工程师", "苏州", "2026-11-02", null))));
         when(importValidateMapper.findCompany("B公司"))
@@ -189,7 +189,7 @@ class ImportValidateServiceTest {
         Map<String, String> missing = new LinkedHashMap<>();
         missing.put("companyName", "C公司");
         missing.put("jobName", "前端开发");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, missing),
                 row(3, validPayload("A公司", "Java开发工程师", "南京", "2026/13/45", "互联网"))));
 
@@ -209,7 +209,7 @@ class ImportValidateServiceTest {
     @Test
     @DisplayName("AC-56 行业缺失且未确认（文件无、企业库无）：按必填缺失不得入库")
     void ac56_industryMissingAndUnconfirmed_notIngested() throws Exception {
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("新公司", "Java开发工程师", "南京", "2026-11-01", null))));
 
         ImportValidateService.ValidationStats stats = service.validateAndIngest(TASK_ID);
@@ -225,7 +225,7 @@ class ImportValidateServiceTest {
     @Test
     @DisplayName("AC-56 三字段重复命中仍入正式表：duplicate_flag=1 且 duplicate_of_id 指向先到记录（INV-01 不进统计）")
     void ac56_duplicateIngestedWithFlagAndPointer() throws Exception {
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("南京云创", "Java 开发工程师", "南京", "2026-11-01", "互联网")),
                 row(3, validPayload("南京云创", "JAVA  开发工程师", "南京", "2026-11-01", "互联网"))));
         when(importValidateMapper.findCompany("南京云创"))
@@ -247,7 +247,7 @@ class ImportValidateServiceTest {
     @Test
     @DisplayName("AC-06 三字段判重：同公司同岗位不同工作城市不判重")
     void ac06_sameCompanyAndJobDifferentCity_notDuplicate() throws Exception {
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("南京云创", "Java 开发工程师", "南京", "2026-11-01", "互联网")),
                 row(3, validPayload("南京云创", "Java 开发工程师", "苏州", "2026-11-01", "互联网"))));
         when(importValidateMapper.findCompany("南京云创"))
@@ -271,7 +271,7 @@ class ImportValidateServiceTest {
         ImportTaskMapper.TaskSummary processed = new ImportTaskMapper.TaskSummary(
                 TASK_ID, "IMP-1", "jobs.csv", "/tmp/jobs.csv", 24L, 1, "PROCESSED");
         when(importTaskMapper.findTaskById(TASK_ID)).thenReturn(pending, processed);
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("A公司", "Java开发工程师", "南京", "2026-11-01", "互联网"))));
 
         ImportValidateService.ValidationStats stats = service.validate(TASK_ID);
@@ -296,7 +296,7 @@ class ImportValidateServiceTest {
         payload.put("majorRequirement", "计算机相关");
         payload.put("genderRequirement", "不限");
         payload.put("recruitmentReq", "急招");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(row(2, payload)));
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(row(2, payload)));
 
         service.validateAndIngest(TASK_ID);
 
@@ -323,7 +323,7 @@ class ImportValidateServiceTest {
         missingDate.put("jobName", "测试工程师");
         missingDate.put("workLocation", "南京");
         missingDate.put("industry", "互联网");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(row(2, missingDate)));
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(row(2, missingDate)));
 
         ImportValidateService.ValidationStats stats = service.validateAndIngest(TASK_ID);
 
@@ -340,7 +340,7 @@ class ImportValidateServiceTest {
     @Test
     @DisplayName("AC-56 系统级失败显式抛出：任务状态不变（事务整体回滚，不产生部分入库）")
     void ac56_systemFailure_noPartialIngestAndNoStatusChange() throws Exception {
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, validPayload("A公司", "Java开发工程师", "南京", "2026-11-01", "互联网"))));
         doThrow(new ApiException(ErrorCode.INTERNAL_ERROR, "数据库不可用"))
                 .when(importValidateMapper).insertJobRecord(any());
@@ -360,7 +360,7 @@ class ImportValidateServiceTest {
         assertThatThrownBy(() -> service.validateAndIngest(TASK_ID))
                 .isInstanceOfSatisfying(ApiException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.CONFLICT));
-        verify(importTaskMapper, never()).listTempRecords(TASK_ID);
+        verify(importTaskMapper, never()).listTempRecordPage(eq(TASK_ID), anyInt(), anyInt());
     }
 
     @Test
@@ -370,7 +370,7 @@ class ImportValidateServiceTest {
                 validPayload("A公司", "Java开发工程师", "南京", "2026-11-01", "互联网");
         payload.put("sourceUrl", "https://example.com/job/1");
         when(importTaskMapper.findSourceChannel(TASK_ID)).thenReturn("人工导入");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(row(2, payload)));
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(row(2, payload)));
 
         service.validateAndIngest(TASK_ID);
 
@@ -393,7 +393,7 @@ class ImportValidateServiceTest {
         payload.put("benefits", "五险一金");
         payload.put("contactName", "张老师");
         payload.put("contactPhone", "13800000000");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(row(2, payload)));
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(row(2, payload)));
 
         service.validateAndIngest(TASK_ID);
 
@@ -415,7 +415,7 @@ class ImportValidateServiceTest {
                 validPayload("南京云创", "Java开发", "南京", "2026年11月6日", "互联网");
         Map<String, String> dateTime =
                 validPayload("苏州云创", "测试工程师", "苏州", "2026-11-07 09:30:00", "互联网");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(
                 List.of(row(2, chinese), row(3, dateTime)));
 
         service.validateAndIngest(TASK_ID);
@@ -429,6 +429,29 @@ class ImportValidateServiceTest {
     }
 
     @Test
+    @DisplayName("AC-93 增量更新按唯一键判重：同公司同岗位同地点仅首条有效，后续标记重复不重复入库")
+    void ac93_incrementalDuplicateByUniqueKey() throws Exception {
+        Map<String, String> first =
+                validPayload("增量公司", "Java开发工程师", "南京", "2026-11-01", "互联网");
+        Map<String, String> duplicate =
+                validPayload("增量公司", "Java开发工程师", "南京", "2026-11-01", "互联网");
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt()))
+                .thenReturn(List.of(row(2, first), row(3, duplicate)));
+
+        ImportValidateService.ValidationStats stats = service.validateAndIngest(TASK_ID);
+
+        assertThat(stats).isEqualTo(
+                new ImportValidateService.ValidationStats(2, 2, 1, 1, 0, 0));
+        ArgumentCaptor<JobRecordEntity> captor = ArgumentCaptor.forClass(JobRecordEntity.class);
+        verify(importValidateMapper, times(2)).insertJobRecord(captor.capture());
+        List<JobRecordEntity> records = captor.getAllValues();
+        assertThat(records.get(0).isDuplicateFlag()).isFalse();
+        assertThat(records.get(0).getDuplicateOfId()).isNull();
+        assertThat(records.get(1).isDuplicateFlag()).isTrue();
+        assertThat(records.get(1).getDuplicateOfId()).isEqualTo(records.get(0).getId());
+    }
+
+    @Test
     @DisplayName("AC-94 校验入库接入清洗规则执行：按重复/异常薪资/日期格式计数写台账")
     void ac94_ingestExecutesCleanRules() throws Exception {
         Map<String, String> first =
@@ -437,7 +460,7 @@ class ImportValidateServiceTest {
         Map<String, String> duplicate =
                 validPayload("南京云创", "JAVA  开发工程师", "南京", "2026/11/01", "互联网");
         duplicate.put("salary", "10-15K");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(
                 row(2, first), row(3, duplicate)));
         when(importValidateMapper.findCompany("南京云创"))
                 .thenReturn(company(5L, "南京云创", "互联网"));
@@ -464,7 +487,7 @@ class ImportValidateServiceTest {
         payload.put("companyIntro", "专注软件服务");
         payload.put("companyScale", "100人");
         payload.put("companyAddress", "常州新北区");
-        when(importTaskMapper.listTempRecords(TASK_ID)).thenReturn(List.of(row(2, payload)));
+        when(importTaskMapper.listTempRecordPage(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(row(2, payload)));
 
         service.validateAndIngest(TASK_ID);
 
@@ -486,6 +509,18 @@ class ImportValidateServiceTest {
         assertThat(company.getCompanyIntro()).isEqualTo("专注软件服务");
         assertThat(company.getCompanyScale()).isEqualTo("100人");
         assertThat(company.getCompanyAddress()).isEqualTo("常州新北区");
+    }
+
+    @Test
+    @DisplayName("AC-87 大文件分批未完成：校验入库显式 409，不读取临时记录")
+    void ac87_largeFileNotReady_rejected() {
+        when(importTaskMapper.findBatchStatus(TASK_ID)).thenReturn("RUNNING");
+
+        assertThatThrownBy(() -> service.validateAndIngest(TASK_ID))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.CONFLICT))
+                .hasMessageContaining("大文件分批");
+        verify(importTaskMapper, never()).listTempRecordPage(anyLong(), anyInt(), anyInt());
     }
 
     private static Map<String, String> validPayload(String companyName, String jobName,

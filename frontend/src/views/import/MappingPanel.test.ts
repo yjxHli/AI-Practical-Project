@@ -229,7 +229,7 @@ describe('MappingPanel', () => {
     expect(wrapper.get('[data-testid="mapping-file-name"]').text()).toBe('jobs.xlsx')
     expect(wrapper.get('[data-testid="mapping-file-meta"]').text()).toContain('2 KB')
     expect(wrapper.get('[data-testid="mapping-file-meta"]').text()).toContain('2 条记录')
-    expect(wrapper.get('[data-testid="mapping-progress"]').text()).toBe('自动匹配 3 / 3')
+    expect(wrapper.get('[data-testid="mapping-progress"]').text()).toBe('3 / 3')
     expect(wrapper.get('[data-testid="mapping-method-公司"]').text()).toBe('自动匹配')
     expect(wrapper.get('[data-testid="mapping-method-职位"]').text()).toBe('AI 语义匹配')
     expect(wrapper.get('[data-testid="mapping-sample-公司"]').text()).toBe('A公司')
@@ -254,7 +254,7 @@ describe('MappingPanel', () => {
     }
     const wrapper = await mountPanel(view)
 
-    expect(wrapper.get('[data-testid="mapping-progress"]').text()).toBe('自动匹配 3 / 4')
+    expect(wrapper.get('[data-testid="mapping-progress"]').text()).toBe('3 / 4')
     expect(wrapper.get('[data-testid="mapping-status-公司规模"]').text()).toBe('待确认')
     expect(wrapper.get('[data-testid="mapping-sample-公司规模"]').text()).toBe('—')
     expect(wrapper.get('[data-testid="mapping-pending-warning"]').text()).toContain('2 个字段')

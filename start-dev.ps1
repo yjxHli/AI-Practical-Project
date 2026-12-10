@@ -9,7 +9,7 @@
     调用 curriculum-service 会报“依赖服务暂不可用（503）”。
 
 .PARAMETER DbPassword
-    本机 MySQL root 口令，默认 123456。
+    本机 MySQL root 口令；未传参时读取环境变量 MYSQL_ROOT_PASSWORD，均未提供则启动失败。
 
 .PARAMETER SkipFrontend
     只启动后端，不启动前端。
@@ -24,7 +24,7 @@
     powershell -ExecutionPolicy Bypass -File .\start-dev.ps1 -SkipFrontend
 #>
 param(
-    [string]$DbPassword = '123456',
+    [string]$DbPassword = $env:MYSQL_ROOT_PASSWORD,
     [switch]$SkipFrontend,
     [switch]$SkipChecks
 )
@@ -34,10 +34,57 @@ $root = $PSScriptRoot
 $backend = Join-Path $root 'backend'
 $frontend = Join-Path $root 'frontend'
 
+if ([string]::IsNullOrWhiteSpace($DbPassword)) {
+    throw '数据库口令未提供：请通过 -DbPassword 参数或环境变量 MYSQL_ROOT_PASSWORD 指定。'
+}
+
+# 本地开发密钥：首次生成后写入 .dev-secrets.env（已被 .gitignore 忽略）并复用，
+# 避免每次重启更换密钥导致已加密的模型 API Key 无法解密。
+$secretsFile = Join-Path $root '.dev-secrets.env'
+$devSecrets = @{}
+if (Test-Path $secretsFile) {
+    Get-Content $secretsFile | ForEach-Object {
+        if ($_ -match '^([A-Z_]+)=(.*)$') {
+            $devSecrets[$Matches[1]] = $Matches[2]
+        }
+    }
+}
+function New-DevSecret {
+    $bytes = New-Object byte[] 48
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+    } finally {
+        $rng.Dispose()
+    }
+    return [Convert]::ToBase64String($bytes)
+}
+if ([string]::IsNullOrWhiteSpace($devSecrets['JWT_SECRET'])) {
+    $devSecrets['JWT_SECRET'] = New-DevSecret
+}
+if ([string]::IsNullOrWhiteSpace($devSecrets['MODEL_KEY_SECRET'])) {
+    $devSecrets['MODEL_KEY_SECRET'] = New-DevSecret
+}
+@('JWT_SECRET', 'MODEL_KEY_SECRET') | ForEach-Object {
+    "$_=$($devSecrets[$_])"
+} | Set-Content -Path $secretsFile -Encoding UTF8
+
+if ([string]::IsNullOrWhiteSpace($env:JWT_SECRET)) {
+    $env:JWT_SECRET = $devSecrets['JWT_SECRET']
+}
+if ([string]::IsNullOrWhiteSpace($env:MODEL_KEY_SECRET)) {
+    $env:MODEL_KEY_SECRET = $devSecrets['MODEL_KEY_SECRET']
+}
+
 # 与各服务 application.yml 的占位符保持一致：手工重启时最容易漏掉的是 Nacos 开关。
 $env:NACOS_SERVER_ADDR = 'localhost:8848'
 $env:NACOS_DISCOVERY_ENABLED = 'true'
 $env:ROCKETMQ_NAME_SERVER = 'localhost:9876'
+$env:XXL_JOB_ADMIN_ADDRESSES = 'http://localhost:8090/xxl-job-admin'
+# 本地开发兜底令牌；生产环境必须通过环境变量注入强随机令牌
+if ([string]::IsNullOrWhiteSpace($env:XXL_JOB_ACCESS_TOKEN)) {
+    $env:XXL_JOB_ACCESS_TOKEN = 'default_token'
+}
 $env:DATA_DB_PASSWORD = $DbPassword
 $env:AI_DB_PASSWORD = $DbPassword
 $env:CURRICULUM_DB_PASSWORD = $DbPassword
@@ -105,7 +152,8 @@ if (-not $SkipChecks) {
         [pscustomobject]@{ Name = 'MySQL'; Port = 3306 },
         [pscustomobject]@{ Name = 'Redis'; Port = 6379 },
         [pscustomobject]@{ Name = 'RocketMQ Namesrv'; Port = 9876 },
-        [pscustomobject]@{ Name = 'Nacos'; Port = 8848 }
+        [pscustomobject]@{ Name = 'Nacos'; Port = 8848 },
+        [pscustomobject]@{ Name = 'XXL-Job Admin'; Port = 8090 }
     )
     $missing = @()
     foreach ($item in $middlewares) {
@@ -115,7 +163,7 @@ if (-not $SkipChecks) {
     }
     if ($missing.Count -gt 0) {
         Write-Fail ('中间件未就绪：' + ($missing -join '、'))
-        Write-Warn '请先启动 Redis/RocketMQ/Nacos：docker compose -f deploy/compose.addons.yml --profile nacos up -d'
+        Write-Warn '请先启动 Redis/RocketMQ/Nacos/XXL-Job：docker compose -f deploy/docker-compose.yml up -d redis rocketmq-namesrv rocketmq-broker nacos xxl-job-admin'
         Write-Warn 'MySQL 为本机服务，请确认已启动；如端口/口令不同，请用 -DbPassword 或 -SkipChecks。'
         exit 1
     }

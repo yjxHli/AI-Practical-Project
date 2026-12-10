@@ -112,6 +112,7 @@ INSERT INTO `xxl_job_group` (`app_name`, `title`, `address_type`, `address_list`
 SELECT 'data-service', 'data-service', 0, NULL, NOW()
 WHERE NOT EXISTS (SELECT 1 FROM `xxl_job_group` WHERE `app_name` = 'data-service');
 
+-- 上游默认管理员账号 admin/123456：仅用于本地开发，部署后必须立即修改密码
 INSERT INTO `xxl_job_user` (`username`, `password`, `role`, `permission`)
 SELECT 'admin', 'e10adc3949ba59abbe56e057f20f883e', 1, NULL
 WHERE NOT EXISTS (SELECT 1 FROM `xxl_job_user` WHERE `username` = 'admin');

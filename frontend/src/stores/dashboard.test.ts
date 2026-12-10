@@ -4,16 +4,16 @@ import {
   fetchDashboardStatCards,
   fetchDataQualityCard,
   fetchJobDetails,
+  fetchEmergingWarnings,
   fetchJobTrend,
   fetchRegionComparison,
-  fetchShortage,
   fetchSkillRanking,
   type DashboardStatCards,
   type DataQualityCard,
+  type EmergingWarning,
   type JobDemandCard,
   type JobTrend,
   type RegionComparison,
-  type Shortage,
   type SkillRanking
 } from '../api/dashboard'
 import { ApiError } from '../types/api'
@@ -32,7 +32,7 @@ vi.mock('../api/dashboard', async (importOriginal) => {
     ...actual,
     fetchDashboardStatCards: vi.fn(),
     fetchJobTrend: vi.fn(),
-    fetchShortage: vi.fn(),
+    fetchEmergingWarnings: vi.fn(),
     fetchSkillRanking: vi.fn(),
     fetchRegionComparison: vi.fn(),
     fetchJobDetails: vi.fn(),
@@ -47,7 +47,7 @@ vi.mock('../api/dashboard', async (importOriginal) => {
 
 const statMock = vi.mocked(fetchDashboardStatCards)
 const trendMock = vi.mocked(fetchJobTrend)
-const shortageMock = vi.mocked(fetchShortage)
+const emergingWarningsMock = vi.mocked(fetchEmergingWarnings)
 const rankingMock = vi.mocked(fetchSkillRanking)
 const regionMock = vi.mocked(fetchRegionComparison)
 const detailsMock = vi.mocked(fetchJobDetails)
@@ -87,7 +87,9 @@ const STAT_CARDS: DashboardStatCards = {
 }
 
 const TREND: JobTrend = { view: 'month', series: [], summaries: [], dataScopeLabel: '月度有效职位数' }
-const SHORTAGE: Shortage = { courseOnlyCount: 3, jobOnlyCount: 5 }
+const EMERGING_WARNINGS: EmergingWarning[] = [
+  { skillName: 'AI Agent 开发', growthPercent: 28.4, courseCoveragePercent: 0, warningLevel: '高预警' }
+]
 const RANKING: SkillRanking = { items: [], topN: 10, totalTags: 0 }
 const REGION: RegionComparison = {
   cities: [{ city: '南京', jobCount: 60, local: true }],
@@ -108,7 +110,7 @@ const QUALITY: DataQualityCard = {
 function resolveAll(): void {
   statMock.mockResolvedValue(STAT_CARDS)
   trendMock.mockResolvedValue(TREND)
-  shortageMock.mockResolvedValue(SHORTAGE)
+  emergingWarningsMock.mockResolvedValue(EMERGING_WARNINGS)
   rankingMock.mockResolvedValue(RANKING)
   regionMock.mockResolvedValue(REGION)
   detailsMock.mockResolvedValue({ records: [], total: 0 })
@@ -159,6 +161,20 @@ describe('dashboard store', () => {
       jobDetails: { records: [], total: 0 },
       dataQuality: QUALITY
     })
+  })
+
+  it('AC-37 岗位明细分页：切换页码仅请求当前页并更新页码', async () => {
+    detailsMock.mockResolvedValue({ records: [], total: 12 })
+    const store = useDashboardStore()
+
+    await store.load()
+    expect(store.jobDetailPage).toBe(1)
+    expect(store.jobDetailPageCount).toBe(3)
+
+    await store.setJobDetailPage(2)
+
+    expect(detailsMock).toHaveBeenLastCalledWith(expect.any(Object), 2, 5)
+    expect(store.jobDetailPage).toBe(2)
   })
 
   it('AC-14 四态加载：请求中 loading=true，成功后落数据', async () => {

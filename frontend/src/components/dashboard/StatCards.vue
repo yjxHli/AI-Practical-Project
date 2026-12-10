@@ -18,11 +18,23 @@ function rateText(rate: { computable: boolean; percent: number | null } | null |
   if (!rate || !rate.computable || rate.percent === null || rate.percent === undefined) {
     return '无法计算'
   }
-  return `${rate.percent.toFixed(1)}%`
+  return `${rate.percent > 0 ? '+' : ''}${rate.percent.toFixed(1)}%`
 }
 
 function percentText(value: number | null | undefined): string {
-  return value === null || value === undefined ? '无法计算' : `${value.toFixed(1)}%`
+  return value === null || value === undefined ? '无法计算' : value.toFixed(1)
+}
+
+function ppBadgeClass(change: AiCollabCard['yoyPp']): string {
+  if (!change.computable || change.pp === null || change.pp === undefined) {
+    return 'bg-[#f2f4f7] text-[#8b99a8]'
+  }
+  return change.pp >= 0 ? 'bg-[#edf9f4] text-[#14835c]' : 'bg-[#fdf0ec] text-[#a65a37]'
+}
+
+/** 千分位格式（原型数值均带千分位，如 28,416 / 1,204）。 */
+function numberText(value: number): string {
+  return value.toLocaleString('zh-CN')
 }
 
 function coverageText(value: number | null | undefined): string {
@@ -33,7 +45,20 @@ function ppText(change: AiCollabCard['yoyPp']): string {
   if (!change.computable || change.pp === null || change.pp === undefined) {
     return '无法计算'
   }
-  return `${change.pp > 0 ? '+' : ''}${change.pp.toFixed(1)} PP`
+  return `${change.pp.toFixed(1)}pp`
+}
+
+/** 涨跌徽标配色：正=绿、负=暖色、无法计算=灰。 */
+function badgeClass(rate: { computable: boolean; percent: number | null } | null | undefined): string {
+  if (!rate || !rate.computable || rate.percent === null || rate.percent === undefined) {
+    return 'bg-[#f2f4f7] text-[#8b99a8]'
+  }
+  return rate.percent < 0 ? 'bg-[#fdf0ec] text-[#a65a37]' : 'bg-[#edf9f4] text-[#14835c]'
+}
+
+/** 负增长时把上升箭头旋转为下降指向。 */
+function arrowClass(rate: { computable: boolean; percent: number | null } | null | undefined): string {
+  return rate?.computable && rate.percent !== null && rate.percent < 0 ? 'rotate-90' : ''
 }
 
 /** 微折线：按数据点数量自适应，季度按天/年度按月由后端数据决定（v2.12）。 */
@@ -58,7 +83,21 @@ function barHeight(point: TrendPoint, points: TrendPoint[]): string {
 }
 
 const jobTrendPoints = computed(() => sparkline(props.cards?.jobDemand.trend ?? []))
+const jobTrendArea = computed(() =>
+  jobTrendPoints.value ? `${jobTrendPoints.value} 100,32 0,32` : ''
+)
 const skillHeatPoints = computed(() => props.cards?.skillHeat.monthlyTrend ?? [])
+const SKILL_BAR_COLORS = ['#e7e9ff', '#d9ddff', '#cdd2ff', '#b9c1fa', '#a8b2f5', '#8e9be9', '#6d7bd9']
+
+/** AI 协同岗位数 = 岗位需求总量 × AI 协同占比（与原型“44,642 个岗位”同口径）。 */
+const aiCollabJobs = computed(() => {
+  const total = props.cards?.jobDemand.totalJobs
+  const ratio = props.cards?.aiCollab.totalRatioPercent
+  if (!total || ratio === null || ratio === undefined) {
+    return null
+  }
+  return Math.round((total * ratio) / 100)
+})
 /** 去重标签数低于该阈值时，紧缺数仅供参考，显式提示样本不足。 */
 const SHORTAGE_SAMPLE_THRESHOLD = 10
 
@@ -69,7 +108,7 @@ const shortageText = computed(() => {
   }
   return heat.distinctTagCount < SHORTAGE_SAMPLE_THRESHOLD
     ? `样本不足（${heat.shortageCount}）`
-    : String(heat.shortageCount)
+    : `${heat.shortageCount} 项`
 })
 const hasSkillHeatData = computed(() => {
   const heat = props.cards?.skillHeat
@@ -92,7 +131,7 @@ const hasSkillHeatData = computed(() => {
             <div class="text-[11px] font-medium text-[#677b8f]">岗位需求总量</div>
             <div class="num mt-2 flex items-baseline gap-1.5">
               <span class="text-[28px] font-semibold tracking-tight text-[#122d49]" data-testid="job-demand-total">
-                {{ cards.jobDemand.totalJobs }}
+                {{ numberText(cards.jobDemand.totalJobs) }}
               </span>
               <span class="text-[11px] text-[#7a8b9d]">个</span>
             </div>
@@ -102,8 +141,8 @@ const hasSkillHeatData = computed(() => {
           </div>
         </div>
         <div class="mt-3 flex items-center gap-2">
-          <span class="flex items-center gap-0.5 rounded-sm bg-[#edf9f4] px-1.5 py-0.5 text-[10px] font-medium text-[#14835c]">
-            <svg class="ic text-[11px]" aria-hidden="true"><use href="#i-arrow-right-up-linear" /></svg>
+          <span class="flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-[10px] font-medium" :class="badgeClass(cards.jobDemand.yoy)">
+            <svg class="ic text-[11px]" :class="arrowClass(cards.jobDemand.yoy)" aria-hidden="true"><use href="#i-arrow-right-up-linear" /></svg>
             <span data-testid="job-demand-yoy">{{ rateText(cards.jobDemand.yoy) }}</span>
           </span>
           <span class="text-[10px] text-[#8a98a7]">同比</span>
@@ -120,11 +159,9 @@ const hasSkillHeatData = computed(() => {
             preserveAspectRatio="none"
             aria-hidden="true"
           >
+            <polygon v-if="jobTrendArea" :points="jobTrendArea" fill="#2d7fba" opacity="0.07" />
             <polyline :points="jobTrendPoints" fill="none" stroke="#2d7fba" stroke-width="1.6" />
           </svg>
-        </div>
-        <div class="mt-1 truncate text-[9px] text-[#93a1b1]" data-testid="job-demand-scope">
-          {{ cards.jobDemand.dataScopeLabel }}
         </div>
       </article>
 
@@ -137,7 +174,7 @@ const hasSkillHeatData = computed(() => {
             <div class="text-[11px] font-medium text-[#677b8f]">技能标签热度</div>
             <div class="num mt-2 flex items-baseline gap-1.5">
               <span class="text-[28px] font-semibold tracking-tight text-[#122d49]" data-testid="skill-heat-distinct">
-                {{ cards.skillHeat.distinctTagCount }}
+                {{ numberText(cards.skillHeat.distinctTagCount) }}
               </span>
               <span class="text-[11px] text-[#7a8b9d]">项</span>
             </div>
@@ -153,7 +190,7 @@ const hasSkillHeatData = computed(() => {
           <div class="mt-3 flex items-center gap-2 text-[10px]">
             <span class="flex items-center gap-0.5 rounded-sm bg-[#edf9f4] px-1.5 py-0.5 font-medium text-[#14835c]">
               <svg class="ic text-[11px]" aria-hidden="true"><use href="#i-arrow-right-up-linear" /></svg>
-              <span data-testid="skill-heat-new">{{ cards.skillHeat.newTagCount }}</span> 项
+              <span data-testid="skill-heat-new">{{ numberText(cards.skillHeat.newTagCount) }}</span> 项
             </span>
             <span class="text-[#8a98a7]">本期新增</span>
             <span class="text-[#a1acb8]">·</span>
@@ -163,11 +200,11 @@ const hasSkillHeatData = computed(() => {
           </div>
           <div v-if="hasSkillHeatData" class="mt-3 flex h-7 items-end gap-1">
             <span
-              v-for="point in skillHeatPoints"
+              v-for="(point, index) in skillHeatPoints"
               :key="point.label"
               data-testid="skill-heat-bar"
-              class="flex-1 rounded-sm bg-[#a8b2f5]"
-              :style="{ height: barHeight(point, skillHeatPoints) }"
+              class="flex-1 rounded-sm"
+              :style="{ height: barHeight(point, skillHeatPoints), backgroundColor: SKILL_BAR_COLORS[index % SKILL_BAR_COLORS.length] }"
               :title="`${point.label}：${point.count}`"
             ></span>
           </div>
@@ -184,7 +221,10 @@ const hasSkillHeatData = computed(() => {
             <div class="text-[11px] font-medium text-[#677b8f]">AI 协同岗位占比</div>
             <div class="num mt-2 flex items-baseline gap-1.5">
               <span class="text-[28px] font-semibold tracking-tight text-[#122d49]" data-testid="ai-collab-total">
-                {{ percentText(cards.aiCollab.totalRatioPercent) }}
+                {{ percentText(cards.aiCollab.totalRatioPercent) }}<span
+                  v-if="cards.aiCollab.totalRatioPercent !== null"
+                  class="ml-1 text-[11px] font-normal text-[#7a8b9d]"
+                >%</span>
               </span>
             </div>
           </div>
@@ -197,24 +237,30 @@ const hasSkillHeatData = computed(() => {
         </p>
         <template v-else>
           <div class="mt-3 flex items-center gap-2 text-[10px]">
-            <span class="flex items-center gap-0.5 rounded-sm bg-[#edf9f4] px-1.5 py-0.5 font-medium text-[#14835c]">
-              <svg class="ic text-[11px]" aria-hidden="true"><use href="#i-arrow-right-up-linear" /></svg>
+            <span
+              class="flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 font-medium"
+              :class="ppBadgeClass(cards.aiCollab.yoyPp)"
+            >
+              <svg
+                class="ic text-[11px]"
+                :class="cards.aiCollab.yoyPp.computable && (cards.aiCollab.yoyPp.pp ?? 0) < 0 ? 'rotate-90' : ''"
+                aria-hidden="true"
+              ><use href="#i-arrow-right-up-linear" /></svg>
               <span data-testid="ai-collab-yoy">{{ ppText(cards.aiCollab.yoyPp) }}</span>
             </span>
             <span class="text-[#8a98a7]">较去年同期</span>
           </div>
-          <ul class="mt-3 space-y-1.5 text-[10px]">
-            <li
-              v-for="subtype in cards.aiCollab.subtypes"
-              :key="subtype.aiCollabType"
-              class="flex items-center justify-between"
-              data-testid="ai-collab-subtype"
-            >
-              <span class="text-[#5e7285]">{{ subtype.label }}</span>
-              <span class="num font-medium text-[#314f67]">{{ percentText(subtype.ratioPercent) }}</span>
-            </li>
-          </ul>
-          <p class="mt-2 truncate text-[9px] text-[#93a1b1]">{{ cards.aiCollab.dataScopeLabel }}</p>
+          <div class="mt-3 flex items-center gap-2">
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[#edf2f6]">
+              <div
+                class="h-full rounded-full bg-[#1f8d7a]"
+                :style="{ width: `${Math.max(0, Math.min(100, cards.aiCollab.totalRatioPercent ?? 0))}%` }"
+              ></div>
+            </div>
+            <span class="num text-[10px] font-medium text-[#417364]" data-testid="ai-collab-jobs">
+              {{ aiCollabJobs === null ? '—' : `${numberText(aiCollabJobs)} 个岗位` }}
+            </span>
+          </div>
         </template>
       </article>
 
@@ -227,7 +273,7 @@ const hasSkillHeatData = computed(() => {
             <div class="text-[11px] font-medium text-[#677b8f]">数据覆盖企业</div>
             <div class="num mt-2 flex items-baseline gap-1.5">
               <span class="text-[28px] font-semibold tracking-tight text-[#122d49]" data-testid="coverage-companies">
-                {{ cards.enterpriseCoverage.companyCount }}
+                {{ numberText(cards.enterpriseCoverage.companyCount) }}
               </span>
               <span class="text-[11px] text-[#7a8b9d]">家</span>
             </div>
@@ -239,7 +285,7 @@ const hasSkillHeatData = computed(() => {
         <div class="mt-3 flex items-center gap-2 text-[10px]">
           <span class="flex items-center gap-0.5 rounded-sm bg-[#edf9f4] px-1.5 py-0.5 font-medium text-[#14835c]">
             <svg class="ic text-[11px]" aria-hidden="true"><use href="#i-add-circle-linear" /></svg>
-            <span data-testid="coverage-new">{{ cards.enterpriseCoverage.newCompanyCount }}</span> 家
+            <span data-testid="coverage-new">{{ numberText(cards.enterpriseCoverage.newCompanyCount) }}</span> 家
           </span>
           <span class="text-[#8a98a7]">本期新增</span>
         </div>
@@ -251,11 +297,13 @@ const hasSkillHeatData = computed(() => {
             <span class="grid h-5 w-5 place-items-center rounded-full border border-white bg-[#ede9fe] text-[8px] text-[#5d4ea0]">云</span>
           </div>
           <span>
-            覆盖 <span data-testid="coverage-cities">{{ cards.enterpriseCoverage.cityCount }}</span> 城 ·
-            <span data-testid="coverage-percent">{{ coverageText(cards.enterpriseCoverage.targetCoveragePercent) }}</span>
+            覆盖 <span data-testid="coverage-cities">{{ numberText(cards.enterpriseCoverage.cityCount) }}</span> 城 ·
+            <template v-if="cards.enterpriseCoverage.targetCoveragePercent !== null">
+              <span data-testid="coverage-percent">{{ coverageText(cards.enterpriseCoverage.targetCoveragePercent) }}</span> 目标企业
+            </template>
+            <span v-else data-testid="coverage-percent">{{ coverageText(cards.enterpriseCoverage.targetCoveragePercent) }}</span>
           </span>
         </div>
-        <p class="mt-1 truncate text-[9px] text-[#93a1b1]">{{ cards.enterpriseCoverage.dataScopeLabel }}</p>
       </article>
     </div>
   </section>

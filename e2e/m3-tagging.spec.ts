@@ -42,7 +42,7 @@ async function login(page: Page): Promise<void> {
   await page.goto('/login')
   await page.getByTestId('account').fill(ACCOUNT as string)
   await page.getByTestId('password').fill(PASSWORD as string)
-  await page.getByRole('button', { name: '登录' }).click()
+  await page.locator('form button[type="submit"]').click()
   await page.waitForURL((url) => !url.pathname.startsWith('/login'))
 }
 
@@ -51,8 +51,12 @@ async function importAndWaitTagging(page: Page): Promise<void> {
   test.slow()
   await page.goto('/import')
   await page.getByTestId('file-input').setInputFiles(SAMPLE_FILE)
+  await expect(page.getByTestId('file-parse-info')).toBeVisible()
+  await page.getByTestId('to-mapping').click()
   await expect(page.getByTestId('step-mapping')).toBeVisible()
   await expect(page.locator('[data-testid^="mapping-target-"]').first()).toBeVisible()
+  const taskCode = (await page.getByTestId('mapping-task-code').innerText()).match(/IMP-\d+-\d+/)?.[0]
+  expect(taskCode).toBeTruthy()
 
   const industryInputs = page.locator('[data-testid^="industry-input-"]')
   for (let i = 0; i < (await industryInputs.count()); i += 1) {
@@ -62,22 +66,28 @@ async function importAndWaitTagging(page: Page): Promise<void> {
     }
   }
   await page.getByTestId('save-mapping').click()
+  await page.getByTestId('start-validation').click()
   await expect(page.getByTestId('step-validate')).toBeVisible()
+  await expect(page.getByTestId('step-validate')).toContainText('数据校验已完成')
 
-  // 打标为异步任务且任务列表不自动刷新：主动触发查询直至状态“已完成”，再进入结果页，
-  // 避免结果面板缓存导航时的“标注进行中”占位（AC-80/INV-09）。
+  // 打标为异步任务且任务列表不自动刷新：主动触发查询直至状态“已完成”，
+  // 再通过分页重新拉取同批次结果，避免结果面板缓存“标注进行中”占位（AC-80/INV-09）。
   await expect
     .poll(
       async () => {
         await page.getByTestId('task-search-submit').click()
-        return page.locator('span[data-testid^="status-"]').first().innerText()
+        return page
+          .locator('[data-testid^="task-row-"]')
+          .filter({ hasText: taskCode as string })
+          .locator('span[data-testid^="status-"]')
+          .first()
+          .innerText()
       },
       { timeout: 180_000, intervals: [2_000, 3_000, 5_000] }
     )
     .toBe('已完成')
 
-  await page.getByTestId('to-analysis').click()
-  await page.getByTestId('to-result').click()
+  // 结果面板在打标完成后自动刷新，无需手动分页。
   await expect(page.getByTestId('result-scope')).toContainText('本次导入批次')
   await expect(page.getByTestId('stat-total')).toBeVisible()
   await expect(page.getByTestId('quality-tag-normalization')).not.toContainText('标注进行中')
@@ -120,6 +130,9 @@ test('M3-02 标签列表搜索/筛选 + 新建“工具”类标签即刻生效�
   const message = page.getByTestId('tag-message')
   await expect(message).toContainText('已保存')
   await expect(message).toContainText('即刻生效')
+  // 列表分页展示，按新编码检索以验证“即刻生效”并定位新标签。
+  await page.getByTestId('tag-search-keyword').fill(code)
+  await page.getByTestId('tag-search').click()
   await expect(page.locator('[data-testid^="tag-row-"]').filter({ hasText: code })).toBeVisible()
 })
 
@@ -128,6 +141,7 @@ test('M3-03 合并标签：显式指定保留标签并记录版本（AC-67）', 
   await page.goto('/admin')
 
   const selectable = page.locator('[data-testid^="tag-select-"]')
+  await expect(selectable.first()).toBeVisible({ timeout: 30_000 })
   if ((await selectable.count()) < 2) {
     test.skip(true, '标签数据不足两个，无法执行合并（需先完成不少于两个标签的批次）')
   }
@@ -146,7 +160,11 @@ test('M3-04 标签映射校正：未映射标签显式展示并可校正，校�
   await login(page)
   await page.goto('/admin')
 
+  await expect(page.getByTestId('mapping-panel')).toBeVisible({ timeout: 30_000 })
   const unmappedRow = page.locator('[data-testid^="mapping-row-"]').first()
+  await expect(
+    unmappedRow.or(page.getByText('暂无未映射标签'))
+  ).toBeVisible({ timeout: 30_000 })
   if (!(await unmappedRow.count())) {
     test.skip(true, '当前无未映射标签（需构造未映射批次后执行）')
   }

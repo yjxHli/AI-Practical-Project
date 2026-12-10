@@ -1,0 +1,32 @@
+stages:
+  - verify
+
+# 前端门禁：类型检查 + lint（零警告）+ 单元测试 + 生产构建，任一失败阻断。
+frontend-verify:
+  stage: verify
+  image: node:22
+  cache:
+    key: frontend-$CI_COMMIT_REF_SLUG
+    paths:
+      - frontend/node_modules/
+  script:
+    - cd frontend
+    - npm ci
+    - npm run typecheck
+    - npm run lint
+    - npm test
+    - npm run build
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - frontend/dist/
+
+# 后端编译门禁：多模块编译失败即阻断。
+# 说明：完整 `mvn test` 依赖 MySQL/Redis/RocketMQ/Nacos/ES 全栈环境，由本地 scripts/ci-local.ps1 -WithTests 执行。
+backend-compile:
+  stage: verify
+  image: maven:3.9-eclipse-temurin-17
+  script:
+    - cd backend
+    - mvn -q -DskipTests compile

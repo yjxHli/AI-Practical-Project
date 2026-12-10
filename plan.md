@@ -3,17 +3,34 @@ title: "人才智库系统 技术实施方案 (plan.md)"
 description: "微服务架构（5 部署单元/4 独立数据库/网关统一入口）下的技术实施蓝图，支撑 tasks.md 拆分、接口设计、页面设计、测试设计与代码实现，与 spec.md 强追踪"
 author: "首席架构师与交付实施专家（AI）"
 created: "2026-11-24"
-version: "3.86.0"
-status: "草案（待评审）"
+version: "3.102.2"
+status: "已确认（实现基线，随 spec 同步维护）"
 category: "plan"
 tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC"]
 ---
 
 # 人才智库系统 技术实施方案 (plan.md)
 
-> 依据：`spec.md` v2.56.0（confirmed）> `constitution.md` v3.2 > `AGENTS.md` v3.2 > 用户架构指令（2026-11-24）。
-> 阶段边界：本阶段仅做技术实施方案设计；不做代码实现、详细表设计、完整 OpenAPI、原子任务拆分、详细测试用例与 UI 视觉设计。
+> 依据：`spec.md` v2.68.0（confirmed）> `constitution.md` v3.2 > `AGENTS.md` v3.2 > 用户架构指令（2026-11-24）。
+> 阶段边界：本文为技术方案与实现基线；表结构、接口契约、任务拆解与验证记录分别见 `db-design.md`、源码、`tasks.md` 与 `docs/verify/`。
 > 标注约定：`spec`/`constitution`/`AGENTS`/`用户指定`/`假设` 表示决策来源；`[需项目定制]` 表示信息不足、落地时需项目组补充。
+> v3.102.2 变更：**发起新评审主题（spec v2.68.0，2026-12-08 用户裁决）**——新增 `POST /api/v1/suggestions/adjustment-window/start`：填写评审主题后新建 `adjustment_window` 行，继承最近窗口的阶段模板/负责人并重置为系初审进行中；`findLatest` 自动展示新窗口，历史窗口保留。前端在“生成新建议”旁新增“发起新评审”按钮与主题/起止日期弹窗。
+> v3.102.1 变更：**评审发起按钮（spec v2.67.0，2026-12-08 用户裁决）**——①新增 `POST /api/v1/suggestions/adjustment-window/restart`：具备「建议审阅确认」权限的账号可重置调整窗口四级评审记录并从系初审重新开始；前端“评审进度”卡新增“重新发起评审”及确认弹窗。②新增 `POST /api/v1/reports/{id}/review/initiate`：为未初始化评审进度的历史报告补写四级进度（幂等；调整窗口已完成时院内初审继承其通过时间），前端空态新增“发起评审”按钮。
+> v3.102.0 变更：**调整建议评审与报告评审强串联（spec v2.66.0，2026-12-08 用户裁决）**——①`POST /api/v1/reports` 对年度汇总报告/专业调整建议报告校验调整窗口四级评审已完成，未完成 409；创建报告时初始化 `review_progress_json` 四阶段（院内初审继承调整评审结果置为已通过，校领导审阅进行中）。②新增 `POST /api/v1/reports/{id}/review`：当前阶段通过/驳回，驳回必填意见；按阶段校验「报告编制/报告审阅/评审意见」权限；外部专家评审阶段需至少一条专家意见；最终阶段通过后 `report_status=PUBLISHED`。③`POST /review-opinions` 同步更新专家人数与查看状态。④新增 `deploy/mysql/backfill-report-review-progress.sql` 回填历史报告进度。
+> v3.101.0 变更：**年度关键结论 AI 生成（spec v2.65.0，2026-12-08 用户裁决）**——①ai-service 新增 `POST /internal/ai/annual-conclusions`：输入年度统计摘要，输出 3~5 条 `{conclusion, supportMetric, jumpRef}`；模型不可用/输出非法显式 503。②data-service 新增 `POST /api/v1/reports/annual-conclusions/generate`（仅「报告编制」权限）：汇总年度统计卡、成果台账、岗位需求 Top5 与技能热度 Top5 后调用 AI，成功后事务内删除并重写该年度 `achievement_ledger`（item_kind=CONCLUSION），失败不删除旧结论。③前端报告与成果页新增“生成关键结论”按钮（数据分析员可见），生成中禁用、失败显式提示，成功后原地刷新列表。
+> v3.100.2 变更：**看板「岗位需求明细」分页（spec v2.64.0，2026-12-08 用户裁决）**——`dashboard` store 新增岗位明细分页状态与 `setJobDetailPage`，翻页仅调用 `GET /dashboard/job-details?page&size=5` 刷新该卡片；`BottomCards` 增加上一页/下一页与页码总数展示，筛选变化由底部聚合加载回到第 1 页。
+> v3.100.1 变更：**专业调整建议清单分页（spec v2.63.0，2026-12-08 用户裁决）**——`SuggestionsView` 清理“加载全部”交互，改为每页 5 条的上一页/下一页分页；类型/状态/关联报告筛选变化时回到第 1 页，统计卡仍为全量口径，翻页只切换清单当前页。
+> v3.100.0 变更：**专业调整建议评审进度改为真实四级审批流（spec v2.62.0，2026-12-08 用户裁决）**——①`GET /api/v1/suggestions/adjustment-window` 保留窗口与阶段结构，`stages` 新增 `stageOrder/reviewOpinion/operator`，`reviewStatus` 由 `review_stages_json` 持久化状态驱动，`pendingCount` 改为实时统计 `adjustment_suggestion.status=PENDING`；当前阶段与进度由状态推导，全部通过后 `currentStage=评审完成`。②新增 `POST /api/v1/suggestions/adjustment-window/review`（`{stageOrder, action: APPROVE|REJECT, opinion}`）：仅具备「建议审阅确认」权限点的账号可操作，仅当前阶段可操作；驳回必填意见；操作后回写 `review_stages_json`（审批人/意见/时间）并更新 `current_stage`，网关按既有 `POST /suggestions/**` 规则写入“建议审阅确认”审计日志。③前端 `SuggestionsView` 评审进度卡对当前阶段展示“通过/驳回”，驳回弹窗强制填写意见，提交成功后原地刷新进度。
+> v3.99.0 变更：**统一本地时区时间（2026-12-08 缺陷修复）**——`ClockConfig` 由 `Clock.systemUTC()` 改为 `Clock.systemDefaultZone()`（部署为 Asia/Shanghai），修复应用写入的 `LocalDateTime`（导入任务确认/分析/完成时间、岗位采集时间等）比本地时间慢 8 小时的问题；已对历史 `import_task` 时间列与 `job_record.collected_at` 执行 +8 小时校正。
+> v3.98.0 变更：**账号密码规则放宽（2026-12-08 用户裁决）**——密码长度由「8 位以上且含字母和数字」调整为「6 位以上」，允许纯数字或纯字母；`AccountService` 校验、前端新建账号/重置密码文案、spec REQ-02、db-design BR-11 同步更新。
+> v3.97.0 变更：**人才供需比演示口径与月度演示数据（2026-12-08 用户裁决）**——①data_db 新增演示表 `talent_supply_demo`（月度供给人数，唯一键 stat_month），脚本 `deploy/mysql/create-talent-supply-demo.sql`；②`GET /api/v1/analysis/kpi` 新增 `supplyDemand`（computable/ratio/demandCount/supplyCount/note），供需比=周期岗位需求量÷周期供给人数，供给缺失显式不可计算；③前端分析页第 4 卡展示 `1 : N` 与需求/供给数量；④新增 `deploy/mysql/seed-demo-jobs-supply.sql`：2025-01～2026-12 每月 3 条演示岗位（含技能标签映射与 AI 协同标记）及月度供给数据，可重复执行。
+> v3.96.0 变更：**导入后 AI 分析提速与结果一致性（2026-12-08 用户裁决）**——①`POST /imports/tasks/{id}/analysis` 增加执行权抢占（`ai_status=RUNNING`，卡住超 10 分钟可重新抢占），并发/刷新不再重复调用大模型，重复请求直接返回当前持久化状态；异常时复位为 `NOT_RUN` 便于重试；②打标回执落位后主动失效看板缓存，统计不再延迟 60 秒；③标签 AI 映射单批标签上限 100→30、候选上限 300→100，降低请求体积与超时概率；④步骤4前端识别 `RUNNING` 状态并轮询，分析中显示明确进行状态。
+> v3.95.0 变更：**打标回执幂等与卡住任务自愈（2026-12-07 缺陷修复）**——①`ai-tagging-task` 业务键由任务编码改为「任务编码#任务主键」，回执新增 `dedupKey` 透传，避免任务编码复用（删除后重建）时旧幂等键命中新任务导致真实回执被当作重复消息丢弃；②MQ 消费终态失败（重试耗尽转死信）后释放幂等键，避免后续重投被静默丢弃；③`taggingRetryScanJob`（每 10 分钟）由空实现改为调用 `ReconcileJob.reconcileStaleTaggingTasks()`：重投前释放任务/回执幂等键，再投递超时仍处于「分析中」的任务；每日 `reconcileJob` 同步补齐释放逻辑。
+> v3.94.0 变更：**50MB 以上文件后台分批解析与报告-建议关联（2026-12-05）**——①`import_task` 新增 `batch_status/batch_message`，超过 `import.large-file-threshold`（默认 50MB）的文件上传时只落任务（PENDING/批状态 PENDING、total_records=0），由 `largeFileOrchestrationJob`（每分钟）流式分批写入 `import_temp_record`，支持断点续跑并落定 COMPLETED/FAILED；分批未完成时校验入库显式 409；校验入库按 1000 行分页读取临时记录；②新增 `report_suggestion(report_id,suggestion_id)`，报告编制可多选建议，建议清单 `GET /suggestions?reportId&type&status` 支持按关联报告过滤（统计卡仍为全量口径）。
+> v3.93.0 变更：**运行口径与调度恢复（2026-12-05 用户裁决）**——①配额预警通知方式收敛为仅 `IN_APP` 站内通知，邮件发送本期不实现（spec v2.60.0 REQ-69）；②XXL-Job 执行器地址统一为 `http://localhost:8090/xxl-job-admin`，补充三服务执行器分组与 7 个调度任务配置（`deploy/mysql/seed-xxl-job-schedules.sql`），访问令牌与 compose 统一为 `default_token`；③清理 4 个 E2E 遗留导入任务；④新增采集任务与预测结果示例数据；⑤历史任务模型版本口径：有成功分析记录但模型配置已删除的，记录为“历史模型已删除”；无成功分析记录的保持 NULL“未记录”；⑥修正 tasks/db-design 文档版本引用与 T340 采集路由记录。
+> v3.92.0 变更：**模型版本与 Token 用量真实记账（2026-12-05 用户裁决）**——①`POST /internal/ai/analyze-import` 响应新增 `modelVersion`（取实际调用的运行时模型名，缺失为 null 不伪造）；data-service 在 AI 分析成功后回填 `import_task.model_version`，分析预览与阶段详情展示真实版本。②`QuotaGuard.recordUsage` 在 Redis 原子累加后，同步写入当月 `model_quota.used_tokens`，不再仅依赖月度统计 Job；月度 Job 保留为跨月沿用与阈值评估。③导入分析详情页新增“重新分析”按钮，任务已完成时可显式重跑并覆盖持久化结果；页头同步状态改为真实请求结果（失败显示“同步异常/获取失败”）；删除未挂载的 `TrendShortage` 前端组件与其 API，后端 `/dashboard/shortage` 保留。④新增 `GET /api/v1/dashboard/filter-options`：区域（工作城市）与行业取正式岗位记录去重值，岗位族固定四类；看板、分析页主筛选与需求预测岗位族下拉改为后端字典驱动。⑤新增 `deploy/mysql/seed-example-target-achievements.sql`，以示例数据补齐目标企业清单（24 家，取自现有企业）与 2024–2026 建设成果台账（20 条）。
+> v3.91.0 变更：**文档口径与实现对齐审计（spec v2.59.0，2026-12-04 用户裁决）**——①新兴技能预警按已实现口径维护（REQ-15/AC-19），从裁剪清单移除；岗位族统一固定 4 类（含产品设计）。②课程页右上角"导出大纲"旁新增"预览"入口（弹窗/抽屉），复用 `GET /api/v1/courses/{cid}/syllabus` 只读大纲数据。③参数配置"变更记录"改读真实审计日志/复核单，不再使用固定示例。④`chrome.ts` 侧栏数据状态与看板"AI 自动分析完成"文案改为后端真实数据/状态驱动。⑤前端主包按路由动态 import 拆分，新增 `typecheck`（vue-tsc）与 `lint`（eslint）脚本并纳入门禁。⑥`ModelRouteService.selectModel` 增加运行时可用性校验：路由主模型被停用/未载入但存在其他已启用且已载入模型时回退使用可用模型，避免用户配置真实 Key 后误报 503。⑦`xlsx` 升级为官方 SheetJS 0.20.3 并改为解析时动态 import（ImportView chunk 约 402KB→69KB，解析库独立 chunk 按需加载）；⑧`typecheck` 覆盖测试文件，移除未挂载的 AiInsightPanel；⑨`tasks.md` 按“引用文件存在 + 测试任务存在/依赖闭环”证据核对至 364/365。⑩修正阶段边界表述与“三个岗位族”残留（统一四个岗位族）。⑪Redis 向量检索按 spec §4.2 裁剪（语义分析走大模型 API），T282/T283 关闭。⑫课程详情补课程附件列表/上传/下载前端入口（AC-32）；新增 `.gitlab-ci.yml` 与 `scripts/ci-local.ps1` 门禁。⑬执行 M1/M4 E2E（4+4 passed）与 T355/T358/T349 回归：真实模型完成打标/分析，非计算机岗位排除；tasks 累计 364/365（仅剩 T280 全量 CI/镜像打包）。
+> v3.90.0 变更：**页面子面板与独立路由对齐原型（2026-12-04 用户裁决）**——①新增独立路由 `/collect`（数据采集与补录）、`/params`（参数配置）、`/review`（关键操作复核），从 `/import` 采集面板与 `/admin` 页签拆出；`/admin` 保留账号与角色、技能标签体系、数据源配置、AI 大模型配置与操作日志入口。②课程页默认选中首门课程并加载技能点（前端默认态）。③全局启用 Tailwind preflight 并对齐原型样式基线（标题/段落/链接/按钮/行高），子面板与弹窗按原型 Tailwind 结构还原。
 > v3.86.0 变更：**课程页细分统计与课程更新任务（spec v2.56.0，2026-12-04 用户裁决）**——①`skill_point` 新增 `added_version`（迁移脚本 `deploy/mysql/alter-skill-point-added-version.sql`，历史按所属课程体系当前版本回填）；`SkillPointMapper.insert` 通过课程→体系子查询写入版本；`CourseOverviewMapper.countNewSkillPointsInVersion` 统计本版新增，`CourseOverviewService` 返回非空值。②新增 `course_update_task` 表与迁移脚本 `deploy/mysql/create-course-update-task.sql`；新增 `CourseUpdateTaskVO/Command/Mapper/Service/Controller`，提供 `POST/GET /api/v1/courses/{id}/update-tasks`，更新类型限定 3 类、说明必填。③`CoursesView` 按原型 12 栅格重构：体系横幅、3 张细分 KPI 卡、3 列课程目录 + 9 列课程详情（定位、指标、技能点、单元与课时结构、更新任务）、更新提示卡片；新增发起更新弹窗与任务列表。④课程目录维持 3 类固定枚举。
 > v3.85.0 变更：**专业调整建议页细分统计与原型化重构（spec v2.55.0，2026-12-04 用户裁决）**——`SuggestionListVO.SuggestionStats` 新增 `highPriorityCount`/`directionNewCount`/`directionOptimizeCount`/`courseNewCount`/`courseRefactorCount`；`SuggestionListService` 改为读取全量建议行并在内存统计（描述含“新增”或“补充”计为新增，其余计优化/重构），不再依赖 `countByType`。前端 `SuggestionsView` 按原型 12 栅格重构：窗口横幅、4 张 KPI 细分卡、8 列建议卡列表 + 4 列右栏、评审时间线、影响评估双进度条；查看依据改为卡片内展开并同步右栏，保留状态筛选。
 > v3.84.0 变更：**岗位族四类与岗位分析下钻（spec v2.54.0，2026-12-04 用户裁决）**——①`JobFamilyService` 增加 `PRODUCT_DESIGN`（产品设计），`RuleBasedTaggingClassifier` 增加产品设计关键词并调整判定顺序（测试运维 > 数据与 AI > 产品设计 > 软件研发 > 非计算机），`ModelHttpClient.JOB_FAMILY_PROMPT` 改为四类枚举；`JobTrendService.JOB_FAMILIES` 增加 `PRODUCT_DESIGN`，看板趋势与分析页筛选同步。②`JobNameSkillCount` 增加 `tagId`，`JobDetailMapper.listCoreSkills` 查询 `std_skill_tag.id`；`JobStructureVO.JobStructureItem` 新增 `coreSkillTags`（`{tagId,tagName}`），前端核心技能标签可点击并复用既有 `skillTagId` 下钻参数。③`JobStructureVO.CityDistribution` 新增 `highestSalaryCity`/`highestSalary`；`RegionCompareMapper` 新增按城市聚合平均月薪查询，在 TOP6 城市中取最高薪酬城市。④分析页 `JobFamily` 下拉与分析页 KPI 副文案（AI 协同岗位占比）同步；岗位与技能分析页按原型 12 栅格重构。⑤`StatsMapper.latestPublishDate` 改为仅统计 `discard_flag=0 AND duplicate_flag=0 AND labeling_status='COMPLETED' AND job_family IS NOT NULL` 的最新发布日期，默认周期回退不再落到空季度。
@@ -76,7 +93,7 @@ tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC
 > v3.33.0 变更：**调整影响评估（T219/T220，方案 B，用户裁决 2026-11-30）**——新增 curriculum 内部接口 `GET /internal/course/impact-facts`；`GET /api/v1/suggestions/impact` 返回 `{courseSystemId,academicYear,versionNo,affectedCourseCount(=课程总数),coveredStudentCount(null),participatingTeacherCount(null),newResourceCount(=附件总数),skillPointAlignmentPercent(有技能点课程÷课程总数),resourceCompletenessPercent(有附件课程÷课程总数),summaryPath="/reports"}`；分母 0 时百分比 null；课程事实不可用 503；无课程体系 404。覆盖学生/教师无数据模型，AC-50 部分满足并记录偏差。
 > v3.32.0 变更：**调整窗口与评审进度（T217/T218）**——`GET /api/v1/suggestions/adjustment-window` 返回最近配置窗口 `{windowName,startDate,endDate,currentStage,stages[{reviewLevel,reviewStatus,reviewTime,owner,pendingCount}]}`；仅展示、无审批动作（C-11）；`review_stages_json` 缺失为空列表、损坏显式失败；未配置窗口 404。
 > v3.31.0 变更：**建议依据接口（T215/T216）**——`GET /api/v1/suggestions/{id}/evidence` 返回 `{adjNo, description, accordingTo[], dataTags[], confidence}`；`accordingTo` 由 `evidence_source` 按中英文分号拆分，缺失时为空集合；`dataTags/confidence` 未补充时为空/null；建议不存在 404。
-> v3.30.0 变更：**建议清单接口（T213/T214）**——`GET /api/v1/suggestions?type&status` 返回 `{stats:{total,directionCount,courseContentCount,skillPointCount}, items:SuggestionItemVO[]}`；统计卡为全量口径（不受 Tab/状态筛选影响），items 按类型/状态过滤并按 id 倒序；不分页（加载全部）；`reportId` 过滤因 TABLE-24 无关联字段暂不提供，待报告关联落地后补充。
+> v3.30.0 变更：**建议清单接口（T213/T214）**——`GET /api/v1/suggestions?type&status` 返回 `{stats:{total,directionCount,courseContentCount,skillPointCount}, items:SuggestionItemVO[]}`；统计卡为全量口径（不受 Tab/状态筛选影响），items 按类型/状态过滤并按 id 倒序；不分页（加载全部）；`reportId` 过滤由 v3.94.0 补充。
 > v3.30.0 变更：**账号创建改为立即生效（用户 2026-12-01 裁决）**——`POST /api/v1/admin/accounts` 直接创建并返回 `AccountVO`，不再提交复核（与 spec REQ-02/AC-65/AC-73「新增即生效、无待审批」一致）；`PUT /{id}/status`（停用）、`PUT /{id}/password-reset`、角色与数据范围变更仍按 REQ-74/AC-92 提交复核；`ACCOUNT_CREATE` 保留用于历史复核单生效。
 > v3.29.0 变更：**采纳建议实现口径（T211/T212）**——`POST /suggestions/{id}/adopt` 仅将 `adjustment_suggestion.status` 由 PENDING 迁移为 CONFIRMED 并 `version+1`（乐观锁，冲突/非待确认均 409；不存在 404）；单库本地事务，无课程库写路径（INV-05）；返回 SuggestionItemVO（类型/状态转中文展示，dataTags/evidence/confidence 原样返回）。
 > v3.28.0 变更：**AI 建议生成消费者与标准输出（T209/T210）**——①新增 data-service 内部只读接口 `GET /internal/data/suggestion-input?periodType&periodValue`，返回有效职位样本量、岗位侧标准技能需求（stdTagId/名称/需求量）、课程技能快照 std 标签 id、岗位族需求分布；②ai-service 消费 `suggestion-task`（幂等/重试/死信）→ 调输入接口 → 多因子加权（0.6 需求归一 + 0.4 未覆盖）→ 按范围产出标准建议 `{recommendedType, level, title, desc, accordingTo[]}`；③系统生成 `ADJ-*` 编号与状态，dataTags/confidence 可选为空；④结果回发 `suggestion-result`（业务键=taskId），不修改课程数据（INV-05）。
@@ -133,8 +150,8 @@ tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC
 | 系统定位 | 产业数据库与人才需求预测系统（品牌简称"产业人才智库"）；含至少 1 个人才需求预测模型（C-02 修订 2026-11-26；REQ-72 已于 v2.22 细化：统计时序模型 + AC-98） | spec §1、C-02（已修订） |
 | 建设原则 | 合规合法、成熟可靠、数据驱动、AI 赋能、教学适配、持续运营（技术侧对应：B/S 成熟架构、来源可追溯、AI 能力） | spec §1 |
 | 业务闭环 | 外部岗位数据 → 导入与智能标注 → 多维统计与趋势分析 → 专业调整建议 → 课程优化 | spec §1 |
-| 用户 | 六类角色（系统管理员/安全管理员/审计员/专业负责人/教师/数据分析员），系统账号登录，RBAC 最小授权；三员分立 + 关键操作双人复核（v3.6） | spec §3、REQ-63/74 |
-| 数据量级 | 约 124 万条招聘记录、2.8 万家企业、27 城；并发 ≤50；看板响应 ≤3 秒 | spec NFR-01/02/03 |
+| 用户 | 七类角色（系统管理员/安全管理员/审计员/专业负责人/教师/数据分析员/超级管理员），系统账号登录，RBAC 最小授权；三员分立 + 关键操作双人复核；超级管理员拥有全部权限（v3.89） | spec §3、REQ-63/74 |
+| 数据量级 | 以系统内实时统计为准（去重口径）；并发 ≤50；看板响应 ≤3 秒 | spec NFR-01/02/03 |
 | **部署架构** | 后端微服务：5 个部署单元（gateway-service + user/ai/data/curriculum 4 个业务服务）+ 4 个独立数据库（user_db/ai_db/data_db/curriculum_db），网关统一入口 | 用户指定 |
 | **后端技术栈** | **Java 17（jakarta.\* 命名空间，禁用 javax/Java 8 写法）** + Spring Boot 3.2.x + Spring Cloud 2023.x + Spring Cloud Alibaba（**Nacos 注册中心 + 配置中心**）+ **OpenFeign（服务间同步通信）** + Spring Cloud Gateway + MyBatis-Plus + MapStruct + EasyExcel + Jackson + SLF4J/Logback + Knife4j + **jjwt（JWT 签发/校验）** + **OpenPDF（报告 PDF 生成）** + Lombok（仅 DTO/VO/Entity，边界见 §6.2） + RestTemplate（仅外部 AI 大模型 HTTP 调用） | 用户指定（Java 17、Nacos+OpenFeign）、假设（库版本见 §6.2） |
 | **分层风格** | 传统 MVC 分层（Controller / Service / Mapper），**不使用 DDD** | 用户指定 |
@@ -157,7 +174,7 @@ tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC
 | 报告 | data-service | 报告库/成果台账/报告导出（REQ-73） |
 | 系统管理 | user-service（+ ai-service 模型配置功能区） | 账号/RBAC/审计/权限矩阵；模型配置在 ai-service |
 
-- 数据组合使用（**v3.5 裁决 2026-11-26**）：关系型数据 = MySQL 8.0（权威源）；检索 = **Elasticsearch 全文检索**（岗位/企业/技能标签，只读索引，由 MySQL 同步）；缓存 = Redis；**向量/语义检索 = Redis Stack（RediSearch 向量索引）+ 大模型 embedding/语义 API**（不引入独立向量库，v3.5 裁决）。
+- 数据组合使用（**v3.5 裁决 2026-11-26**）：关系型数据 = MySQL 8.0（权威源）；检索 = **Elasticsearch 全文检索**（岗位/企业/技能标签，只读索引，由 MySQL 同步）；缓存 = Redis；**向量/语义检索已裁剪（2026-12-04 用户裁决）**：语义理解统一走大模型 API，不引入向量数据库或 Redis 向量索引。
 - AI 能力模型服务化：统一 API 调用，模型接入管理与主备路由/平滑切换（REQ-67/68）。
 - 异步与响应：耗时的采集/分析/报告任务走 **消息队列（RocketMQ）+ 异步任务调度（XXL-Job）**，前端**轮询**获取进度（建议生成 TaskProgressVO）或站内通知（REQ-40/69），保障页面响应（NFR-03）。
 - 前端响应式：Vue 3 响应式框架 + **桌面端自适应布局**（侧边栏可折叠等），**不含手机/平板独立适配**（NFR-06 仅要求 Chrome/Edge 最新两个大版本）。
@@ -171,7 +188,7 @@ tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC
 | --- | --- | --- |
 | 前端展现 | Vue 3 + TypeScript + **ECharts**（单图表库） | 响应式布局（桌面自适应），图表覆盖趋势/排行/关联/地图 |
 | 后端服务 | Java 17 + Spring Boot + Spring Cloud Alibaba | 企业级成熟框架，模块化拆分 |
-| 数据存储 | MySQL 8.0 + Redis + **Elasticsearch**（全文与多维筛选）+ **Redis Stack 向量索引**（语义检索） | MySQL 权威；ES 只读索引；**向量检索复用 Redis，不引入独立向量库** |
+| 数据存储 | MySQL 8.0 + Redis + **Elasticsearch**（全文与多维筛选） | MySQL 权威；ES 只读索引；向量检索已裁剪，语义分析走大模型 API |
 | AI 能力 | **应用内模型路由**（ai-service：模型接入管理 + 主备/平滑切换，REQ-67/68） | 不引入独立大模型 API 网关组件；统一屏蔽模型差异 |
 | 任务调度 | RocketMQ + XXL-Job | 采集/批量抽取/预测训练/报告生成异步执行，支持重试与进度反馈 |
 | 部署运行 | Docker 容器化 + Nginx | 支持校内物理机/虚拟机/私有云；国产化环境可按需适配 |
@@ -259,7 +276,7 @@ tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC
 | AD-08 | **跨服务一致性 = 本地事务 + MQ 最终一致**，不引入 Seata 分布式事务 | A. Seata AT：复杂度与锁竞争高，超出 ≤50 并发收益；B. 最终一致（选）：导入/打标/建议均为异步可重试链路（INV-07/09 语义即最终一致），采纳建议等强一致操作为单库本地事务。补偿=对账定时任务 + 死信告警 | 假设（极简裁剪）、INV-07 |
 | AD-09 | **统计口径统一出口在 data-service**（StatsQueryPolicy），跨服务数据 OpenFeign 同步查询 + Redis 短 TTL 缓存 | A. 各服务各自统计：口径散落违反 INV-06；B. data-service 统一（选）：去重/有效职位/标注状态口径单点落地。跨库数据（课程技能集）由 curriculum-service 提供查询接口 | INV-01/02/06/09、spec ASN 统一口径 |
 | AD-10 | **流式解析 + 500MB 分批**（EasyExcel SAX/OpenCSV）+ 批次内本地事务；系统级批次失败断点续跑；**浏览器端本地解析上限 50MB**（`FRONTEND_PARSE_LIMIT_MB`），超限仅做体积校验与分批提示并转后台，解析异常显示兜底提示 | A. 全量载入：3GB 必然 OOM；B. 流式分批 + 浏览器端 50MB 上限（选）：内存恒定、全程任务状态可见，避免前端解析大文件失败 | spec NFR-09/NFR-12、AC-87/AC-100 |
-| AD-11 | **认证 = JWT（jjwt）+ 网关校验 + Redis 黑名单**；user-service 签发，权限上下文入 JWT Claims（角色/权限点/数据范围） | A. Spring Security OAuth2 全套：本系统仅系统账号登录（C-18），过重；B. 轻量 JWT（选）：满足"停用即清会话"（黑名单）与"记住我"（长效 token），服务间信任网关注入头 | 用户指定（JWT 校验）、spec REQ-01/02 |
+| AD-11 | **认证 = JWT（jjwt）+ 网关校验 + Redis 黑名单**；user-service 签发，权限上下文入 JWT Claims（角色/权限点/数据范围） | A. Spring Security OAuth2 全套：本系统仅系统账号登录（C-18），过重；B. 轻量 JWT（选）：满足"停用即清会话"（黑名单）与"记住我"（长效 token），服务间信任网关注入头；登录页品牌统计 `/api/v1/brand/**` 免令牌公开只读（REQ-28/AC-33） | 用户指定（JWT 校验）、spec REQ-01/02 |
 | AD-12 | **报告导出 = 服务端生成文件流**（v3.0 用户裁决 2026-11-26）：PDF 用 OpenPDF（iText 分支，内嵌中文字体）+ Excel 用 EasyExcel；导出对象=年度/分析报告、看板统计报告、专业调整建议报告；格式 PDF + Excel（Word/简报 PPT 不实现） | A. 前端生成（浏览器打印/JS 库）：样式不可控、口径难保证；B. 服务端生成（选）：复用统计口径（INV-06）、失败显式、审计可记 | spec REQ-73/AC-89~91 |
 
 ---
@@ -282,7 +299,7 @@ tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC
 | 导入任务（IMP-\*）/临时表/正式表/重复标记/字段映射缓存/导入结果/数据质量管理/**采集任务与执行记录/清洗规则/质量处理台账/目标企业清单（target_company，REQ-31）** | data-service | data_db | SCN-02 核心；五态状态机（§2.2，用户裁决 v2.3）；**data-service 职责（按架构图 v3.4）：采集（v3.7：采集任务+文件拉取+手工补录，无爬虫）、治理、主题库、分析、预测（结果存储与查询，模型在 ai-service）、报告** |
 | 标准技能标签/标签映射（原始/抽取→标准）/标签合并/待处理事项 | data-service | data_db | SCN-03；"治理"范畴；**归属 data-service（用户裁决 2026-11-24）** |
 | 岗位/招聘需求（JobRecord）/企业/**软数智云企业标记（company，企业级）**/岗位族标记/AI 协同标记与子类（ai_collab_type：AI 应用开发/AI 辅助测试·运维，v3.15） | data-service | data_db | 统计数据主载体；INV-04 两标记（AI 协同含子类、软数智云企业标记）无人工写入口 |
-| 产业数据看板 10 模块/岗位与技能分析/紧缺双向/知识图谱分子分母中的"产业技能标签总数" | data-service | data_db | SCN-06/SCN-11；统计口径统一出口 |
+| 产业数据看板 10 模块/岗位与技能分析/新兴技能预警（`/dashboard/shortage` 接口保留）/知识图谱分子分母中的"产业技能标签总数" | data-service | data_db | SCN-06/SCN-11；统计口径统一出口 |
 | 专业调整建议（ADJ-\*）/采纳/评审进度/调整影响评估 | data-service | data_db | SCN-08 载体（GAP-08 假设）；生成调用 ai-service |
 | 报告与成果（RPT-\*）/成果台账/年度统计 | data-service | data_db | SCN-10（GAP-08 已确认）；报告文件存本地磁盘文件存储 |
 | 课程体系/课程/知识技能点/技能标签关联/变更记录/知识图谱/更新提示/课程附件 | curriculum-service | curriculum_db | SCN-07；产业技能标签经 REQ-53 同步副本 + TagChanged 事件保持对齐；**项目案例为系统外交付物（REQ-62 实践项目类仅在成果台账登记，归 data-service）**，项目资源管理与下载仍不实现 |
@@ -294,7 +311,7 @@ tags: ["人才智库", "技术方案", "微服务", "Spring Cloud", "Vue3", "MVC
 | --- | --- | --- |
 | 用户展现层 | `frontend/`（Vue 3 SPA + Nginx）；管理后台与看板同属 SPA；报告导出由后端生成文件流下载 | 浏览器免客户端；无独立投屏大屏（=现有看板） |
 | 业务应用层 | gateway-service + user/ai/data/curriculum 四业务服务 | 全部业务功能按 §2.1 归属拆分 |
-| AI 能力层 | ai-service（模型配置/路由/配额 + 抽取/打标/建议/预测年份/人才需求预测模型 REQ-72） | 大模型 API 语义理解；**向量检索复用 Redis Stack（RediSearch），不引入独立向量库** |
+| AI 能力层 | ai-service（模型配置/路由/配额 + 抽取/打标/建议/预测年份/人才需求预测模型 REQ-72） | 大模型 API 语义理解；向量检索已裁剪，不引入向量数据库 |
 | 数据资源层 | MySQL 8.0 单实例四库（user_db/ai_db/data_db/curriculum_db）+ Redis Stack + 本地磁盘文件存储 | 主题库/标签库/课程知识库落对应业务库；预测结果与元数据/质量/溯源落 data_db（不新增物理库） |
 | 基础设施层 | 校内本地化部署，中间件全部本机 Docker 容器（Nacos/RocketMQ 5.x/Redis Stack/MySQL 8.0/Elasticsearch/ELK/Prometheus+Grafana/XXL-Job） | 备份恢复由运维执行，**系统内不建发起入口**（v2.22）；任务调度权限点保留但无功能入口 |
 | 贯穿：标准规范与安全运维 | 统一 Result/错误码、traceId、审计（网关拦截→MQ→user-service）、RBAC + 数据范围 | 见 §3.2/§4.3 |
@@ -370,7 +387,7 @@ gateway-service (Spring Cloud Gateway, 无库)
         ▲              ▲              ▲               ▲
         └──────── OpenFeign 同步查询 / RocketMQ 异步事件 ────┘
 
-公共中间件（全部本机 Docker 容器）：Nacos(注册+配置) · RocketMQ(5.x) · Redis Stack(缓存+向量索引) · MySQL 8.0(单实例四库) · Elasticsearch(全文检索) · ELK(集中日志) · Prometheus+Grafana(监控) · XXL-Job(调度) · 本地磁盘文件存储
+公共中间件（全部本机 Docker 容器）：Nacos(注册+配置) · RocketMQ(5.x) · Redis Stack(缓存) · MySQL 8.0(单实例四库) · Elasticsearch(全文检索) · ELK(集中日志) · Prometheus+Grafana(监控) · XXL-Job(调度) · 本地磁盘文件存储
 ```
 
 **服务内传统 MVC 分层（每个服务一致，不用 DDD）**：
@@ -464,7 +481,10 @@ src/
 | `/analysis` | 岗位与技能分析（4 Tab：岗位需求结构/技能热度趋势/技能-岗位关联/需求预测 + 4 KPI） | REQ-39/41~46/72 | 全部登录角色 |
 | `/import` | 数据导入与分析（新建导入向导、任务列表、导入规范/字段识别说明） | REQ-03~06/55/70/71 | 数据分析员、系统管理员（查看） |
 | `/data-quality` | 数据质量管理（编辑/删记录/重复标记维护/岗位族校正） | REQ-57/11 | 数据分析员 |
-| `/admin` | 系统管理（**功能区按权限点显隐**：账号与角色（账号列表/角色分布/权限矩阵）/**技能标签体系**（标签列表/概览/待处理/映射校正）/**数据源配置**（采集任务清单/最近同步/手动同步/执行记录）/**AI 大模型配置**（接入列表/模型用量/路由策略）/**参数配置（Nacos 可视化）**/**操作日志页头入口**（操作日志/登录审计/审计报表导出）/**关键操作复核中心**） | REQ-02/07/08/24/25/63/64/67~69/74/75 | 功能区级：账号/权限/模型/参数/数据源→系统管理员；复核中心→安全管理员（复核）+系统管理员（提交/查看）；技能标签体系与数据源配置→数据分析员；审计日志→系统管理员+审计员（只读） |
+| `/collect` | 数据采集与手工补录（采集任务/手动触发/执行记录/手工补录） | REQ-75 | 数据分析员、系统管理员 |
+| `/params` | 参数配置（Nacos 可视化、提交复核） | REQ-63/74 | 系统管理员 |
+| `/review` | 关键操作复核（待复核列表/通过/驳回） | REQ-74 | 系统管理员、安全管理员 |
+| `/admin` | 系统管理（**功能区按权限点显隐**：账号与角色（账号列表/角色分布/权限矩阵摘要）/**技能标签体系**（标签列表/概览/待处理/映射校正）/**数据源配置**（采集任务清单/最近同步/手动同步/执行记录）/**AI 大模型配置**（接入列表/模型用量/路由策略）/**操作日志页头入口**（操作日志/登录审计/审计报表导出）） | REQ-02/07/08/24/25/63/64/67~69/74/75 | 功能区级：账号/权限/模型/数据源→系统管理员；技能标签体系与数据源配置→数据分析员；审计日志→系统管理员+审计员（只读） |
 | `/courses` | 课程与技能点（体系→课程→技能点→标签关联、概览、更新提示） | REQ-16~18/52~54 | 系统管理员、教师、数据分析员 |
 | `/suggestions` | 专业调整建议（生成/清单/依据/采纳/窗口/影响评估） | REQ-19~21/47~50 | 专业负责人（采纳）、其他只读 |
 | `/reports` | 报告与成果（年度报告主卡/年度统计与结论/报告库与在线阅读/近三年成效/评审与发布/成果台账/报告编制） | REQ-24~27/58~62 | 数据分析员（编制）、审计员/其他角色只读、全部查看 |
@@ -504,10 +524,10 @@ src/
 | /api/v1/admin/accounts | GET/POST | 账号列表 / 创建（**立即生效启用，REQ-02/AC-65/AC-73**，v3.30） | **AccountCreateCmd{姓名、登录账号(account_name)、初始密码、工号/统一认证账号(仅展示)、所属部门、所在城市、角色、数据范围、权限说明}**（v2.7 用户裁决，CF-05 同步） | Page&lt;AccountVO&gt; / AccountVO | 400/403 |
 | /api/v1/admin/accounts/{id} | PUT | 维护账号（角色与数据范围变更属关键操作，提交复核） | AccountUpdateCmd | AccountVO / {approvalId} | 400/403/404 |
 | /api/v1/admin/accounts/{id}/status | PUT | 启用（直接生效）/ 停用（关键操作：提交复核，通过后生效并入黑名单） | {status} | ok / {approvalId} | 403/404 |
-| /api/v1/admin/accounts/{id}/password-reset | PUT | 密码重置（关键操作：提交复核，通过后生效；8 位+字母数字） | {newPassword} | {approvalId} | 400/403 |
+| /api/v1/admin/accounts/{id}/password-reset | PUT | 密码重置（关键操作：提交复核，通过后生效；6 位以上，可纯数字/纯字母） | {newPassword} | {approvalId} | 400/403 |
 | /api/v1/admin/accounts/{id}/force-logout | POST | 强制下线（JWT 入黑名单） | - | ok | 403/404 |
 | /api/v1/admin/accounts/overview | GET | 账号概览（总数/今日在线/角色分布/最近登录） | - | AccountOverviewVO | 403 |
-| /api/v1/admin/permission-matrix | GET | 权限矩阵只读（17 权限点×6 角色，v3.6） | - | PermissionMatrixVO | 403 |
+| /api/v1/admin/permission-matrix | GET | 权限矩阵只读（17 权限点×7 角色，含超级管理员，v3.89） | - | PermissionMatrixVO | 403 |
 | /api/v1/admin/approvals | GET/POST | 关键操作复核单列表（待复核/已复核/已驳回）/ **创建复核单（高风操作提交：operationType + payload 快照）** | {status, page} / {operationType, payload} | Page&lt;ApprovalVO&gt; / {approvalId} | 400/403 |
 | /api/v1/admin/approvals/{id}/approve | POST | 复核通过（复核人≠提交人；通过后编排生效动作） | {comment} | ok | 403/409 |
 | /api/v1/admin/approvals/{id}/reject | POST | 复核驳回（驳回原因必填） | {comment: string（必填，驳回原因）} | ok | 400/403/409 |
@@ -575,15 +595,16 @@ src/
 | /api/v1/skill-tags/mappings/correct | POST | 标签映射校正（校正结果为准，留痕） | {tagId, standardTagId} | ok | 400/403 |
 | /api/v1/dashboard/job-demand | GET | 岗位需求总量卡（去重数/同比/环比/微趋势，无法计算显式） | 筛选 | JobDemandCardVO | 400 |
 | /api/v1/dashboard/skill-heat | GET | 技能标签热度卡（去重标签数/新增数[首次出现判定]/紧缺项/按月去重标签数量柱图，v3.9） | 筛选 | SkillHeatCardVO | 400 |
-| /api/v1/dashboard/shortage | GET | 紧缺双向指标（OpenFeign 课程侧技能集，Redis 短缓存） | 筛选 | ShortageVO | 400/503 |
+| /api/v1/dashboard/shortage | GET | 紧缺双向指标（保留接口；看板中部已改为新兴技能预警） | 筛选 | ShortageVO | 400/503 |
+| /api/v1/dashboard/emerging-warnings | GET | 新兴技能预警：技能同比增速+课程覆盖（100/0/null），最多 4 条 | 筛选 | EmergingWarningVO[] | 400 |
 | /api/v1/dashboard/job-trend | GET | 岗位需求趋势（3 岗位族多折线=月度有效职位数存量，月12/年3，AI 预测年份；悬浮上月新增+环比；底部各族总量+同比增速，v3.12） | 筛选+{view:month\|year} | JobTrendVO（含不可用年份标注） | 400 |
-| /api/v1/dashboard/ai-collab | GET | AI 协同岗位结构卡（**占比=协同岗位数÷软件相关岗位数**[三个岗位族有效职位]；环形图中心=总占比；图例固定 2 子类[AI 应用开发含 AI 算法研发岗/AI 辅助测试·运维]占全部软件岗位比例；同比提升=PP；无进度条与绝对数，v3.15） | 筛选 | AiCollabVO | 400 |
+| /api/v1/dashboard/ai-collab | GET | AI 协同岗位结构卡（**占比=协同岗位数÷软件相关岗位数**[四个岗位族有效职位]；环形图中心=总占比；图例固定 2 子类[AI 应用开发含 AI 算法研发岗/AI 辅助测试·运维]占全部软件岗位比例；同比提升=PP；无进度条与绝对数，v3.15） | 筛选 | AiCollabVO | 400 |
 | /api/v1/dashboard/enterprise-coverage | GET | 数据覆盖企业卡（去重企业数/本季度新增[首次入库]/覆盖城市数/软数智云目标清单覆盖率，v3.11） | 筛选 | EnterpriseCoverageVO | 400 |
 | /api/v1/dashboard/enterprise-coverage/target-list | GET | 【软数智云】目标企业清单摘要（清单总数/最近导入时间/示例；覆盖率分母核对） | {page} | Page&lt;TargetCompanyVO&gt; | 400 |
 | /api/v1/dashboard/enterprise-coverage/target-list/import | POST | Excel/CSV 导入目标企业清单（数据分析员；**全量替换**，历史版本不留存，v2.22） | multipart {file} | {imported, total} | 400/403/413 |
 | /api/v1/dashboard/skill-ranking | GET | 技能热度排行 Top N（综合得分/增长率/新晋标签[首次出现+入榜]/满分100，权重 Nacos 可配，v3.13） | 筛选+{topN} | SkillRankingVO | 400 |
 | /api/v1/dashboard/region-comparison | GET | 区域岗位需求对比（**TOP6 城市动态取前**横向条形；当前账号所在城市在榜时返回【本地】标记；返回极差倍数=最大值÷最小值与最大城市[需求核心]，v3.14） | 筛选 | RegionCompareVO | 400 |
-| /api/v1/dashboard/job-details | GET | 岗位需求明细（**全部聚合岗位按需求量降序分页**；同比=该岗位需求量同比增速[无法计算显式标注]；**无紧缺指数与状态列**，v3.16） | 筛选+{page,size} | JobDetailVO[] | 400 |
+| /api/v1/dashboard/job-details | GET | 岗位需求明细（全部聚合岗位按需求量降序分页；同比=该岗位需求量同比增速[无法计算显式标注]；**含岗位族、紧缺指数与状态列**，v3.89：指数=需求分位×60%+增速分位×40%，≥80 紧缺/60~79 关注/<60 平稳） | 筛选+{page,size} | JobDetailVO[] | 400 |
 | /api/v1/dashboard/data-quality | GET | 数据覆盖与质量卡（**数据来源仅导入**；覆盖区=导入渠道统计[人工导入/采集任务/手工补录批次与记录数；**手工补录按日聚合批次**]，**无外部数据源分类/覆盖率**；质量评分=软件相关岗位数÷**正式表 job_record 全部记录数**×100%[1 位小数，v2.22]；最近导入任务） | 筛选 | DataQualityCardVO | 400 |
 | /api/v1/analysis/kpi | GET | 分析页 4 KPI（岗位需求总量+同比环比+微型折线/技能标签热度/**AI 协同岗位结构**/覆盖企业+样本数；微型折线季度按天、年度按月、近四个季度按月 12 点） | 城市/岗位族/周期（`periodType=QUARTER\|RECENT_4_QUARTERS`） | AnalysisKpiVO | 400 |
 | /api/v1/analysis/job-structure | GET | 岗位需求结构（组合图/城市 TOP6/明细表/阈值筛选） | 筛选+{scarcityThreshold} | JobStructureVO | 400 |
@@ -599,15 +620,21 @@ src/
 | /api/v1/suggestions | GET | 建议清单（统计卡+类型 Tab 筛选，加载全部） | {reportId, type, status} | SuggestionListVO | 401 |
 | /api/v1/suggestions/{id}/evidence | GET | 查看依据（依据说明/数据依据；置信度如补充则展示） | - | EvidenceVO | 404 |
 | /api/v1/suggestions/{id}/adopt | POST | 采纳建议（仅改状态，INV-05，乐观锁） | - | SuggestionItemVO | 403/404/409 |
-| /api/v1/suggestions/adjustment-window | GET | 调整窗口与多级评审进度（展示性） | - | WindowVO | 401 |
+| /api/v1/suggestions/adjustment-window | GET | 调整窗口与四级评审进度（真实状态、审批人/意见/时间、待确认数） | - | WindowVO | 401 |
+| /api/v1/suggestions/adjustment-window/review | POST | 当前评审阶段通过/驳回（仅「建议审阅确认」权限；驳回必填意见） | {stageOrder, action, opinion} | WindowVO | 400/403/404/409 |
+| /api/v1/suggestions/adjustment-window/restart | POST | 重新发起调整建议评审（清空审批记录，首阶段进行中） | - | WindowVO | 403/404/409 |
+| /api/v1/suggestions/adjustment-window/start | POST | 发起新评审主题（新建窗口，继承阶段模板并重置进度） | {windowName, startDate?, endDate?} | WindowVO | 400/403 |
 | /api/v1/suggestions/impact | GET | 调整影响评估（课程/学生/教师/资源/对齐度） | {reportId} | ImpactVO | 401 |
-| /api/v1/reports | GET/POST | 报告库列表 / 编制入库（生成或上传归档，RPT-*） | ReportCmd | Page&lt;ReportVO&gt; / VO | 400/403 |
+| /api/v1/reports | GET/POST | 报告库列表 / 编制入库（生成或上传归档，RPT-*；年度/建议类报告需调整窗口评审完成并初始化四级评审） | ReportCmd | Page&lt;ReportVO&gt; / VO | 400/403/409 |
 | /api/v1/reports/{id} | GET | 在线阅读（封面/目录/摘要/指标卡） | - | ReportDetailVO | 404 |
 | /api/v1/reports/{id}/status | PUT | 状态流转（已发布/评审中/已存档） | {status} | ok | 400/403 |
 | /api/v1/reports/annual-stats | GET | 年度统计卡+关键结论（执行率/更新完成率/成果） | {year} | AnnualStatsVO | 400 |
+| /api/v1/reports/annual-conclusions/generate | POST | 按年度 AI 生成并替换年度关键结论（3~5 条，落库 achievement_ledger item_kind=CONCLUSION） | {year} | KeyConclusion[] | 400/403/503 |
 | /api/v1/reports/three-year | GET | 近三年建设成效（分组柱图+累计） | - | ThreeYearVO | 400 |
-| /api/v1/reports/{id}/review-progress | GET | 评审与发布进度（四级流程展示性） | - | ReviewProgressVO | 404 |
-| /api/v1/reports/{id}/review-opinions | GET/POST | 外部专家评审意见（只读查看+录入） | {opinion} | OpinionVO[] | 403/404 |
+| /api/v1/reports/{id}/review-progress | GET | 评审与发布进度（真实四级审批流状态/时间/评审人） | - | ReviewProgressVO | 404 |
+| /api/v1/reports/{id}/review | POST | 当前评审阶段通过/驳回（按阶段校验权限；驳回必填意见；外部专家阶段需意见） | {action, opinion} | ReviewProgressVO | 400/403/404/409 |
+| /api/v1/reports/{id}/review/initiate | POST | 发起报告评审（为历史报告补写四级进度，幂等） | - | ReviewProgressVO | 403/404/409 |
+| /api/v1/reports/{id}/review-opinions | GET/POST | 外部专家评审意见（只读查看+录入；录入同步专家人数与查看状态） | {opinion} | OpinionVO[] | 403/404 |
 | /api/v1/reports/{id}/export | GET | 年度/分析报告导出（REQ-73/AC-89） | {format: pdf\|excel} | 文件流 | 400/404 |
 | /api/v1/dashboard/export | POST | 看板统计报告导出（按当前筛选，REQ-73/AC-90） | {筛选, format: pdf\|excel} | 文件流 | 400 |
 | /api/v1/suggestions/export | POST | 专业调整建议报告导出（REQ-73/AC-91） | {reportId, type, status, format} | 文件流 | 400/403 |
@@ -616,7 +643,9 @@ src/
 | /api/v1/collect-tasks/{id}/run | POST | 手动触发一次采集执行 | - | {runId} | 400/409 |
 | /api/v1/collect-tasks/{id}/executions | GET | 执行记录（成功/失败/导入量，可重试；v1.14 起执行记录并入 import_task） | - | List&lt;CollectExecutionVO&gt; | 404 |
 | /api/v1/records/manual | POST | 手工补录单条数据（强制来源渠道+原始链接） | ManualRecordCmd | RecordVO | 400/403 |
-| /api/v1/quality/rules | GET/PUT | 清洗规则列表/启停与参数维护（REQ-76/AC-94） | {ruleCode, enabled, params} | RuleVO[] | 400/403 |
+| /api/v1/quality/overview | GET | 数据质量概览（待处理/重复/缺失/未匹配、规则启停、本周处置、留痕率） | - | QualityOverviewVO | 401 |
+| /api/v1/quality/issues | GET | 问题记录清单（重复/缺失/未匹配，按发布日期倒序，单次最多 100 条） | - | List&lt;QualityIssueVO&gt; | 401 |
+| /api/v1/quality/rules | GET/PUT | 清洗规则列表/启停与参数维护（REQ-76/AC-94；内置四类规则由种子脚本初始化） | {ruleCode, enabled, params} | RuleVO[] | 400/403 |
 | /api/v1/quality/ledger | GET | 质量处理台账（问题类型/数据量/动作/处理人/时间） | {batchId, page} | Page&lt;LedgerVO&gt; | 400 |
 | /api/v1/achievements | GET | 年度建设成果台账（五类成果自动汇总） | {year} | AchievementVO[] | 401 |
 | （内部 OpenFeign）/internal/data/tags | GET | 课程侧标签同步源（产业技能标签=岗位侧去重标签；标准技能标签） | - | {industryTags[], stdTags[]} | 503 |
@@ -675,6 +704,7 @@ src/
 - **行业口径**：仅 A 表提供行业；其他来源先匹配企业已有行业，匹配不到进入人工确认并回写 `company.industry`。
 - **未建模字段（v3.45 废止）**：A~G 全部字段均已建模并入库（公司简介/规模/地址入 `company`，其余原文入 `job_record`）；后续新增字段须先更新 `db-design.md` 再扩展，不先写代码。
 - 筛选统一 `DashboardFilter{periodType:QUARTER|YEAR, periodValue, region:长三角|省|市, industry, jobFamily}`（REQ-12）。
+- 看板页面（v3.88.0，2026-12-04 用户裁决）：分析周期默认取最新有效周期，页面不提供季度/年度切换；右上角仅保留趋势范围近 12 月/近 3 年；区域/行业下拉用原型固定选项，`StatsCriteria` 将其展开为库中实际省份/城市与行业分类集合，SQL 以 `FIND_IN_SET` 匹配（区域按省份→城市集合；行业后端别名映射，未覆盖值待 AI 归类）。
 - 网关注入头：`X-User-Id / X-User-Roles / X-Perm-Points / X-Data-Scope / X-Trace-Id`（服务内 UserContext 读取，禁止前端伪造——网关覆盖写入）。
 
 ### 3.3 前后端联动验证约束（强制落地）
@@ -715,7 +745,7 @@ src/
 | AI 模型接入（BaseURL/Key/主备/配额） | 运行时 ai_db 配置（SCN-13 界面维护），Key AES 密文（密钥走环境变量） | REQ-67/68/69 |
 | 多环境 | Nacos namespace（dev/test/prod）+ 环境变量注入密钥；启动期校验 DB/Redis/MQ 连通与文件目录可写 | 假设 |
 | 数据库 | 4×MySQL 8（HikariCP，池上限与 ≤50 并发匹配） | 用户指定（4 独立库） |
-| 中间件版本 | Nacos 2.3.x、RocketMQ 5.x、**Redis Stack 7.x（含 RediSearch 向量索引）**、MySQL 8.0（单实例四库）、**Elasticsearch 8.x、ELK 8.x、Prometheus 2.x + Grafana 10.x、XXL-Job 2.4.x**，**全部本机 Docker 容器（v3.3/v3.5 裁决）**；本地磁盘文件存储（无独立组件） | 假设，见 §6.2 兼容性 |
+| 中间件版本 | Nacos 2.3.x、RocketMQ 5.x、**Redis Stack 7.x（缓存）**、MySQL 8.0（单实例四库）、**Elasticsearch 8.x、ELK 8.x、Prometheus 2.x + Grafana 10.x、XXL-Job 2.4.x**，**全部本机 Docker 容器（v3.3/v3.5 裁决）**；本地磁盘文件存储（无独立组件） | 假设，见 §6.2 兼容性 |
 
 ### 4.2.1 部署与网络架构（v3.2 用户裁决 2026-11-26）
 
@@ -742,7 +772,7 @@ src/
 | 中间件 | 用途（仅限以下用途） | spec 依据 |
 | --- | --- | --- |
 | RocketMQ（5 类 Topic） | ① `ai-tagging-task/result` 打标任务与回执；② `suggestion-task/result` 建议生成；③ `audit-log` 审计汇聚（**网关产生 → user-service 消费**，用户裁决；导入数据版本审计由 data-service 产生，见 §4.3 例外）；④ `tag-changed` 标签变更→课程侧同步；⑤ 死信 Topic | INV-09、REQ-20/64、REQ-53、ASM-03 |
-| Redis | JWT 黑名单、字段映射缓存、网关限流计数、看板热点缓存、配额计数、导入串行锁、MQ 消费幂等键、**向量索引（Redis Stack/RediSearch，语义相似检索）** | REQ-02/04、NFR-03、NFR-11、INV-10、UH-18、REQ-07 同义词分析 |
+| Redis | JWT 黑名单、字段映射缓存、网关限流计数、看板热点缓存、配额计数、导入串行锁、MQ 消费幂等键 | REQ-02/04、NFR-03、NFR-11、INV-10、UH-18 |
 | Nacos | 服务注册发现 + 配置中心 | 用户指定 |
 | 定时任务（XXL-Job，6 类，v3.7 增采集） | ① 导入超时清理（30 分钟）；② 审计日志 90 天清理；③ 打标失败重试扫描；④ 配额月度统计与预警；⑤ 大文件分批处理编排 + 最终一致对账；⑥ **采集任务定时执行（按任务频率拉取文件→导入链路，增量判重）** | OPEN-05、REQ-64/69/75、NFR-09、AD-08、AD-15 |
 | Elasticsearch（v3.3） | 全局搜索（岗位/企业/技能标签）全文检索；**只读索引，MySQL 为权威源**，经导入完成事件/定时任务同步；不做业务写入、不用作权威存储 | REQ-40、AD-13 |
@@ -806,7 +836,7 @@ src/
 
 **⑥ MQ 消费幂等（UH-18）**：同一批次打标回执消息重复投递 2 次 → 标注结果只生效 1 次（业务键唯一约束/幂等键命中）。
 
-**⑦ AI 协同岗位结构（REQ-30、AC-72）**：软件相关岗位（三个岗位族有效职位）=100，AI 协同岗位=34（AI 应用开发 27 + AI 辅助测试/运维 7）→ 总占比 34.0%，两子类之和=34.0%；上年同期占比 27.8% → PP=+6.2 个百分点；软件相关岗位=0 → 显式"无法计算"（不得显示 0%）。
+**⑦ AI 协同岗位结构（REQ-30、AC-72）**：软件相关岗位（四个岗位族有效职位）=100，AI 协同岗位=34（AI 应用开发 27 + AI 辅助测试/运维 7）→ 总占比 34.0%，两子类之和=34.0%；上年同期占比 27.8% → PP=+6.2 个百分点；软件相关岗位=0 → 显式"无法计算"（不得显示 0%）。
 
 ### 5.3 验收场景映射（AC → 测试策略，全覆盖分组）
 
@@ -883,11 +913,11 @@ src/
 
 ### 6.3 明确不引入的设计（YAGNI 边界）
 
-- 不引入：Seata 分布式事务、CQRS/领域事件全套（MQ 仅作任务与同步事件通道）、BFF、微前端、服务网格、OLAP/数仓、全链路缓存平台、动态数据权限框架、**独立向量数据库（v3.5：向量检索复用 Redis Stack）**、独立大模型 API 网关（应用内路由）。
+- 不引入：Seata 分布式事务、CQRS/领域事件全套（MQ 仅作任务与同步事件通道）、BFF、微前端、服务网格、OLAP/数仓、全链路缓存平台、动态数据权限框架、**独立向量数据库与 Redis 向量检索（2026-12-04 裁剪：语义分析走大模型 API）**、独立大模型 API 网关（应用内路由）。
 - **v3.3 起引入（用户裁决，不在 YAGNI 边界内）**：Elasticsearch（只读全文索引）、ELK（集中日志）、Prometheus+Grafana（监控）、XXL-Job（调度）、GitLab CI/CD。
 - 服务不再细分（用户指定 4 个业务服务为上限）；不为普通同步查询建 MQ Topic（§4.4 清单外零新增）。
 - 界面化 AI 提示词/热度权重维护（spec §9 明确不做）。
-- 单点登录/第三方登录、课程更新审批流、标签审核、账号审批、导入模板下载、新兴技能预警、项目资源下载、报告导出 Word 格式与看板简报 PPT、成果台账导出、课程大纲导出（spec §4.2 裁剪清单，导航不出现或置灰，不预留半成品代码）。**报告导出 PDF/Excel 本期实现（REQ-73，v3.0 裁决）。**
+- 单点登录/第三方登录、课程更新审批流、标签审核、账号审批、导入模板下载、项目资源下载、报告导出 Word 格式与看板简报 PPT、成果台账导出（spec §4.2 裁剪清单，导航不出现或置灰，不预留半成品代码）。**报告导出 PDF/Excel 本期实现（REQ-73，v3.0 裁决）；课程大纲预览/导出本期实现（REQ-17/AC-22）；新兴技能预警本期实现（REQ-15/AC-19，v3.91.0）。**
 
 ---
 

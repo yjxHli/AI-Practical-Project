@@ -42,7 +42,7 @@ class CourseUpdateSuggestionServiceTest {
     void setUp() {
         service = new CourseUpdateSuggestionService(suggestionMapper,
                 new SuggestionItemAssembler(new ObjectMapper()), CLOCK);
-        when(suggestionMapper.countByCodePrefix("ADJ-20261201-")).thenReturn(0L);
+        when(suggestionMapper.maxCodeSuffix("ADJ-20261201-")).thenReturn(0L);
         when(suggestionMapper.insert(any())).thenAnswer(invocation -> {
             SuggestionEntity entity = invocation.getArgument(0);
             entity.setId(88L);
@@ -73,7 +73,7 @@ class CourseUpdateSuggestionServiceTest {
         assertThat(saved.getEvidenceSource()).contains("课程更新提示", "课程补强", "100.0");
         assertThat(saved.getDataTagsJson()).isEqualTo("[\"E2ECovered\"]");
         // 仅写建议表，无课程库写入路径（INV-05）
-        verify(suggestionMapper).countByCodePrefix("ADJ-20261201-");
+        verify(suggestionMapper).maxCodeSuffix("ADJ-20261201-");
         assertThat(item.id()).isEqualTo(88L);
         assertThat(item.adjNo()).isEqualTo("ADJ-20261201-001");
         assertThat(item.type()).isEqualTo("课程内容");
@@ -104,7 +104,7 @@ class CourseUpdateSuggestionServiceTest {
     @Test
     @DisplayName("AC-54 当日编号按已有建议数递增")
     void ac54_codeSequenceIncrements() {
-        when(suggestionMapper.countByCodePrefix("ADJ-20261201-")).thenReturn(7L);
+        when(suggestionMapper.maxCodeSuffix("ADJ-20261201-")).thenReturn(7L);
 
         SuggestionItemVO item = service.create(cmd(true));
 

@@ -30,7 +30,8 @@ class InternalAiEstimateTest {
                         mock(com.xjy.ai.service.PredictionAiService.class),
                         mock(com.xjy.ai.service.PredictYearsService.class),
                         new SuggestionEstimateService(),
-                        mock(com.xjy.ai.service.ImportAnalysisAiService.class)))
+                        mock(com.xjy.ai.service.ImportAnalysisAiService.class),
+                        mock(com.xjy.ai.service.SkillTagMappingService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }

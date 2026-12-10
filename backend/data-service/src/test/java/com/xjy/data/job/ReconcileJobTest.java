@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xjy.data.mapper.ImportTaskMapper;
 import com.xjy.data.model.TaskProgressVO;
 import com.xjy.data.service.TaggingDispatchService;
+import com.xjy.mq.IdempotentGuard;
 import com.xjy.mq.MessagePublisher;
 import com.xjy.mq.MqTopic;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +44,7 @@ class ReconcileJobTest {
 
     private ImportTaskMapper importTaskMapper;
     private TaggingDispatchService taggingDispatchService;
+    private IdempotentGuard idempotentGuard;
     private StringRedisTemplate redisTemplate;
     @SuppressWarnings("unchecked")
     private final ValueOperations<String, String> valueOps = mock(ValueOperations.class);
@@ -54,12 +56,13 @@ class ReconcileJobTest {
     void setUp() {
         importTaskMapper = mock(ImportTaskMapper.class);
         taggingDispatchService = mock(TaggingDispatchService.class);
+        idempotentGuard = mock(IdempotentGuard.class);
         redisTemplate = mock(StringRedisTemplate.class);
         messagePublisher = mock(MessagePublisher.class);
         objectMapper = new ObjectMapper();
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
-        job = new ReconcileJob(importTaskMapper, taggingDispatchService, redisTemplate,
-                messagePublisher, objectMapper, CLOCK);
+        job = new ReconcileJob(importTaskMapper, taggingDispatchService, idempotentGuard,
+                redisTemplate, messagePublisher, objectMapper, CLOCK);
     }
 
     @Test

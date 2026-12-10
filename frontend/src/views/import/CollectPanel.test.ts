@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createCollectTask,
   createManualRecord,
-  deleteCollectTask,
   fetchCollectExecutions,
   fetchCollectTasks,
   runCollectTask,
@@ -35,7 +34,6 @@ vi.mock('../../api/collect', async (importOriginal) => {
 const fetchTasksMock = vi.mocked(fetchCollectTasks)
 const createTaskMock = vi.mocked(createCollectTask)
 const updateTaskMock = vi.mocked(updateCollectTask)
-const deleteTaskMock = vi.mocked(deleteCollectTask)
 const executionsMock = vi.mocked(fetchCollectExecutions)
 const runTaskMock = vi.mocked(runCollectTask)
 const createManualMock = vi.mocked(createManualRecord)

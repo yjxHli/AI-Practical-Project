@@ -271,6 +271,7 @@ class ModelHttpClientTest {
         assertThat(result.value().skillExtractionDetail()).isEqualTo("抽取 326 个技能标签");
         assertThat(result.value().heatAnalysisDetail()).isEqualTo("大模型应用开发热度上升 18.6%");
         assertThat(result.value().trendPredictionDetail()).isEqualTo("下季度 AI 应用开发需求继续上升");
+        assertThat(result.value().modelVersion()).isEqualTo("deepseek-chat");
     }
 
     @Test
@@ -327,6 +328,45 @@ class ModelHttpClientTest {
         assertThatThrownBy(() -> client.analyzeImportData(apiModelId, "有效记录=100"))
                 .isInstanceOf(ModelCallException.class)
                 .hasMessageContaining("jobStandardizationDetail 缺失")
+                .satisfies(ex -> assertThat(((ModelCallException) ex).getErrorCode())
+                        .isEqualTo(ModelCallException.CODE_INVALID_RESPONSE));
+    }
+
+    @Test
+    @DisplayName("REQ-59 年度关键结论：解析结论/支撑指标/跳转引用与 token 用量")
+    void req59_annualConclusions_parsesList() throws Exception {
+        String conclusionsJson = objectMapper.writeValueAsString(Map.of(
+                "conclusions", List.of(
+                        Map.of("conclusion", "建议执行率稳步提升",
+                                "supportMetric", "建议执行率 75.0%（3/4）",
+                                "jumpRef", "/suggestions"),
+                        Map.of("conclusion", "技能结构向 AI 倾斜",
+                                "supportMetric", "Java 热度 90.0",
+                                "jumpRef", "/analysis"))));
+        server.expect(requestTo(BASE_URL))
+                .andRespond(withSuccess(envelope(conclusionsJson, 55L), MediaType.APPLICATION_JSON));
+
+        TaggingModelClient.CallResult<List<ModelHttpClient.AnnualConclusion>> result =
+                client.generateAnnualConclusions(MODEL_ID, "年度=2026");
+
+        server.verify();
+        assertThat(result.tokenUsage()).isEqualTo(55L);
+        assertThat(result.value()).extracting(ModelHttpClient.AnnualConclusion::conclusion)
+                .containsExactly("建议执行率稳步提升", "技能结构向 AI 倾斜");
+        assertThat(result.value().get(0).supportMetric()).isEqualTo("建议执行率 75.0%（3/4）");
+        assertThat(result.value().get(0).jumpRef()).isEqualTo("/suggestions");
+    }
+
+    @Test
+    @DisplayName("REQ-59 年度关键结论：conclusions 为空时显式失败")
+    void req59_annualConclusions_emptyFails() throws Exception {
+        String emptyJson = objectMapper.writeValueAsString(Map.of("conclusions", List.of()));
+        server.expect(requestTo(BASE_URL))
+                .andRespond(withSuccess(envelope(emptyJson, 1L), MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.generateAnnualConclusions(MODEL_ID, "年度=2026"))
+                .isInstanceOf(ModelCallException.class)
+                .hasMessageContaining("conclusions 为空")
                 .satisfies(ex -> assertThat(((ModelCallException) ex).getErrorCode())
                         .isEqualTo(ModelCallException.CODE_INVALID_RESPONSE));
     }

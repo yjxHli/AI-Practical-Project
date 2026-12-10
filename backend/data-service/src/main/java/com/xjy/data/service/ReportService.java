@@ -1,19 +1,23 @@
 package com.xjy.data.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xjy.data.mapper.ReportMapper;
 import com.xjy.data.model.PageVO;
 import com.xjy.data.model.ReportCmd;
 import com.xjy.data.model.ReportEntity;
 import com.xjy.data.model.ReportVO;
+import com.xjy.data.model.WindowVO;
 import com.xjy.web.ApiException;
 import com.xjy.web.ErrorCode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,12 +49,19 @@ public class ReportService {
 
     private final ReportMapper reportMapper;
     private final ReportFileStorage fileStorage;
+    private final AdjustmentWindowService adjustmentWindowService;
+    private final ObjectMapper objectMapper;
 
-    public ReportService(ReportMapper reportMapper, ReportFileStorage fileStorage) {
+    public ReportService(ReportMapper reportMapper, ReportFileStorage fileStorage,
+                         AdjustmentWindowService adjustmentWindowService,
+                         ObjectMapper objectMapper) {
         this.reportMapper = reportMapper;
         this.fileStorage = fileStorage;
+        this.adjustmentWindowService = adjustmentWindowService;
+        this.objectMapper = objectMapper;
     }
 
+    @Transactional
     public ReportVO create(ReportCmd cmd) {
         if (cmd == null) {
             throw new ApiException(ErrorCode.PARAM_INVALID, "报告编制参数不能为空");
@@ -63,9 +74,20 @@ public class ReportService {
         if (pageCount < 0) {
             throw new ApiException(ErrorCode.PARAM_INVALID, "页数不能为负数");
         }
+        String templateType = null;
+        boolean preliminaryApproved = false;
+        String approvedAt = null;
+        if ("TEMPLATE".equals(sourceType)) {
+            templateType = normalize(cmd.templateType(), TEMPLATE_TYPES, "报告模板类型");
+            if ("ANNUAL".equals(templateType) || "SUGGESTION".equals(templateType)) {
+                WindowVO window = requireAdjustmentReviewCompleted();
+                preliminaryApproved = true;
+                approvedAt = ReportReviewProgressFactory.lastReviewTime(window);
+            }
+        }
         String reportCode = nextReportCode();
         StoredFile stored = "TEMPLATE".equals(sourceType)
-                ? generateTemplate(reportCode, cmd.reportName().trim(), cmd, versionTag)
+                ? generateTemplate(reportCode, cmd.reportName().trim(), cmd, versionTag, templateType)
                 : archiveUpload(reportCode, cmd);
 
         ReportEntity entity = new ReportEntity();
@@ -79,9 +101,27 @@ public class ReportService {
         entity.setCoverPeriod(trimToNull(cmd.coverPeriod()));
         entity.setPageCount(pageCount);
         entity.setObjectKey(stored.objectKey());
+        entity.setReviewProgressJson(ReportReviewProgressFactory.initialJson(
+                objectMapper, preliminaryApproved, approvedAt));
         entity.setCreatedAt(LocalDateTime.now());
         reportMapper.insert(entity);
+        linkSuggestions(entity.getId(), cmd.suggestionIds());
         return toVO(entity);
+    }
+
+    /** 报告编制时手动多选建议：逐条写入关联表，建议不存在时整体回滚并显式 400。 */
+    private void linkSuggestions(Long reportId, List<Long> suggestionIds) {
+        if (suggestionIds == null || suggestionIds.isEmpty()) {
+            return;
+        }
+        for (Long suggestionId : new LinkedHashSet<>(suggestionIds)) {
+            if (suggestionId == null) {
+                continue;
+            }
+            if (reportMapper.insertSuggestionLink(reportId, suggestionId) != 1) {
+                throw new ApiException(ErrorCode.PARAM_INVALID, "关联建议不存在: " + suggestionId);
+            }
+        }
     }
 
     public PageVO<ReportVO> list(String status) {
@@ -103,8 +143,7 @@ public class ReportService {
     }
 
     private StoredFile generateTemplate(String reportCode, String reportName, ReportCmd cmd,
-                                        String versionTag) {
-        String templateType = normalize(cmd.templateType(), TEMPLATE_TYPES, "报告模板类型");
+                                        String versionTag, String templateType) {
         int year = cmd.year() == null ? LocalDate.now().getYear() : cmd.year();
         if (year < 2000 || year > 2100) {
             throw new ApiException(ErrorCode.PARAM_INVALID, "报告年度不合法: " + year);
@@ -123,6 +162,25 @@ public class ReportService {
         byte[] content = body.toString().getBytes(StandardCharsets.UTF_8);
         String objectKey = fileStorage.save(reportCode, reportCode + ".txt", content);
         return new StoredFile(objectKey, (long) content.length);
+    }
+
+    /** 年度/建议类报告前置门槛：调整窗口四级评审必须完成。 */
+    private WindowVO requireAdjustmentReviewCompleted() {
+        WindowVO window;
+        try {
+            window = adjustmentWindowService.window();
+        } catch (ApiException ex) {
+            if (ex.getErrorCode() == ErrorCode.NOT_FOUND) {
+                throw new ApiException(ErrorCode.CONFLICT,
+                        "尚未配置调整窗口，不能编制年度/建议类报告");
+            }
+            throw ex;
+        }
+        if (!"评审完成".equals(window.currentStage())) {
+            throw new ApiException(ErrorCode.CONFLICT,
+                    "专业调整建议尚未完成四级评审，不能编制年度/建议类报告");
+        }
+        return window;
     }
 
     private StoredFile archiveUpload(String reportCode, ReportCmd cmd) {

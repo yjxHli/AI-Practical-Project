@@ -43,6 +43,12 @@ public interface ReportMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ReportEntity report);
 
+    /** 关联建议：仅当建议存在时写入一行，返回 0 表示建议不存在。 */
+    @Insert("INSERT INTO report_suggestion (report_id, suggestion_id)"
+            + " SELECT #{reportId}, id FROM adjustment_suggestion WHERE id = #{suggestionId}")
+    int insertSuggestionLink(@Param("reportId") long reportId,
+                             @Param("suggestionId") long suggestionId);
+
     @Update("UPDATE report SET report_status = #{status} WHERE id = #{id}")
     int updateStatus(@Param("id") long id, @Param("status") String status);
 

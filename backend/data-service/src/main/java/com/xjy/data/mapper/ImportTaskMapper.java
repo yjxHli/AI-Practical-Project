@@ -28,9 +28,9 @@ public interface ImportTaskMapper {
     int maxDailySequence(@Param("prefix") String prefix);
 
     @Insert("INSERT INTO import_task (task_code, file_name, file_object_key, file_size_bytes,"
-            + " source_channel, total_records, status)"
+            + " source_channel, total_records, status, batch_status)"
             + " VALUES (#{taskCode}, #{fileName}, #{fileObjectKey}, #{fileSizeBytes},"
-            + " #{sourceChannel}, #{totalRecords}, #{status})")
+            + " #{sourceChannel}, #{totalRecords}, #{status}, #{batchStatus})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ImportTaskEntity task);
 
@@ -61,7 +61,9 @@ public interface ImportTaskMapper {
 
     /** 待处理任务（超时清理扫描；FOR UPDATE 防止与人工确认并发，须在事务内调用）。 */
     @Select("SELECT id, task_code, file_object_key, created_at, status FROM import_task"
-            + " WHERE status = 'PENDING' FOR UPDATE")
+            + " WHERE status = 'PENDING'"
+            + " AND (batch_status IS NULL OR batch_status NOT IN ('PENDING', 'RUNNING'))"
+            + " FOR UPDATE")
     @ConstructorArgs({
             @Arg(column = "id", javaType = Long.class),
             @Arg(column = "task_code", javaType = String.class),
@@ -93,6 +95,37 @@ public interface ImportTaskMapper {
     @Update("UPDATE import_task SET error_message = #{errorMessage} WHERE id = #{taskId}")
     int updateErrorMessage(@Param("taskId") long taskId, @Param("errorMessage") String errorMessage);
 
+    /** 大文件分批状态（未启用分批返回 null）。 */
+    @Select("SELECT batch_status FROM import_task WHERE id = #{id}")
+    String findBatchStatus(@Param("id") long id);
+
+    /** 待编排/可续跑的大文件任务（PENDING 首次处理，RUNNING 表示上次中断需续跑）。 */
+    @Select("SELECT id, task_code, file_name, file_object_key, batch_status FROM import_task"
+            + " WHERE batch_status IN ('PENDING', 'RUNNING') ORDER BY id LIMIT #{limit}")
+    @ConstructorArgs({
+            @Arg(column = "id", javaType = Long.class),
+            @Arg(column = "task_code", javaType = String.class),
+            @Arg(column = "file_name", javaType = String.class),
+            @Arg(column = "file_object_key", javaType = String.class),
+            @Arg(column = "batch_status", javaType = String.class)
+    })
+    List<LargeFileTask> findPendingLargeTasks(@Param("limit") int limit);
+
+    /** 抢占大文件任务：仅 PENDING/RUNNING 可迁移到 RUNNING，并发编排时只有一个执行。 */
+    @Update("UPDATE import_task SET batch_status = 'RUNNING' WHERE id = #{taskId}"
+            + " AND batch_status IN ('PENDING', 'RUNNING')")
+    int claimLargeTask(@Param("taskId") long taskId);
+
+    /** 落定分批结果：COMPLETED 或 FAILED（FAILED 保留诊断信息）。 */
+    @Update("UPDATE import_task SET batch_status = #{status}, batch_message = #{message}"
+            + " WHERE id = #{taskId}")
+    int updateBatchStatus(@Param("taskId") long taskId, @Param("status") String status,
+                          @Param("message") String message);
+
+    record LargeFileTask(Long id, String taskCode, String fileName, String fileObjectKey,
+                         String batchStatus) {
+    }
+
     /** 任务摘要（映射视图/确认链路：任务编码 + 源文件定位 + 基础规模）。 */
     @Select("SELECT id, task_code, file_name, file_object_key, file_size_bytes, total_records, status"
             + " FROM import_task WHERE id = #{id}")
@@ -114,6 +147,44 @@ public interface ImportTaskMapper {
     /** 任务分析模型版本（未记录返回 null，不伪造；调用方需先校验任务存在）。 */
     @Select("SELECT model_version FROM import_task WHERE id = #{id}")
     String findModelVersion(@Param("id") long id);
+
+    /** 回填实际执行 AI 分析的模型版本，供分析页与概览展示真实来源。 */
+    @Update("UPDATE import_task SET model_version = #{modelVersion} WHERE id = #{taskId}")
+    int updateModelVersion(@Param("taskId") long taskId,
+                           @Param("modelVersion") String modelVersion);
+
+    /** 已持久化的 AI 分析结果（任务未分析时各字段为 NULL）。 */
+    @Select("SELECT ai_status, ai_message, ai_analysis_json FROM import_task WHERE id = #{taskId}")
+    @ConstructorArgs({
+            @Arg(column = "ai_status", javaType = String.class),
+            @Arg(column = "ai_message", javaType = String.class),
+            @Arg(column = "ai_analysis_json", javaType = String.class)
+    })
+    AnalysisResultRow findAiAnalysis(@Param("taskId") long taskId);
+
+    /** 保存 AI 分析状态、提示与结构化结果，供页面刷新/切换任务后回显。 */
+    @Update("UPDATE import_task SET ai_status = #{aiStatus}, ai_message = #{aiMessage},"
+            + " ai_analysis_json = #{aiAnalysisJson} WHERE id = #{taskId}")
+    int updateAiAnalysis(@Param("taskId") long taskId, @Param("aiStatus") String aiStatus,
+                         @Param("aiMessage") String aiMessage,
+                         @Param("aiAnalysisJson") String aiAnalysisJson);
+
+    /** 仅更新 AI 分析状态（异常兜底复位，保留已保存的分析结果）。 */
+    @Update("UPDATE import_task SET ai_status = #{aiStatus} WHERE id = #{taskId}")
+    int updateAiStatus(@Param("taskId") long taskId, @Param("aiStatus") String aiStatus);
+
+    /**
+     * 抢占 AI 分析执行权：同一任务同时只允许一个分析请求调用模型；
+     * 已完成/未分析/失败可重新分析，卡在 RUNNING 超过 10 分钟视为异常中断可再次抢占。
+     */
+    @Update("UPDATE import_task SET ai_status = 'RUNNING', ai_message = NULL WHERE id = #{taskId}"
+            + " AND status = 'COMPLETED'"
+            + " AND (ai_status IS NULL OR ai_status IN ('NOT_RUN', 'OK', 'UNAVAILABLE', 'FAILED')"
+            + " OR (ai_status = 'RUNNING' AND updated_at < DATE_SUB(NOW(), INTERVAL 10 MINUTE)))")
+    int claimAiAnalysis(@Param("taskId") long taskId);
+
+    record AnalysisResultRow(String aiStatus, String aiMessage, String aiAnalysisJson) {
+    }
 
     /** 人工确认完成：待处理 → 已处理，记录确认时间。 */
     @Update("UPDATE import_task SET status = #{status}, confirmed_at = #{confirmedAt} WHERE id = #{taskId}")
@@ -147,14 +218,16 @@ public interface ImportTaskMapper {
             + " AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(raw_payload_json, '$.industry')), '') = ''")
     List<String> findCompanyNamesWithoutIndustry(@Param("taskId") long taskId);
 
-    /** 校验入库：按行号升序读取临时记录（原始标准字段 JSON）。 */
+    /** 校验入库：按行号升序分页读取临时记录（原始标准字段 JSON），保证大文件内存有界。 */
     @Select("SELECT row_no, raw_payload_json FROM import_temp_record"
-            + " WHERE task_id = #{taskId} ORDER BY row_no")
+            + " WHERE task_id = #{taskId} ORDER BY row_no LIMIT #{limit} OFFSET #{offset}")
     @ConstructorArgs({
             @Arg(column = "row_no", javaType = Integer.class),
             @Arg(column = "raw_payload_json", javaType = String.class)
     })
-    List<TempRecordRow> listTempRecords(@Param("taskId") long taskId);
+    List<TempRecordRow> listTempRecordPage(@Param("taskId") long taskId,
+                                           @Param("offset") int offset,
+                                           @Param("limit") int limit);
 
     /** 校验入库：回写行级校验结果（INV-08 仅行级标记废弃，不做任务级废弃）。 */
     @Update("UPDATE import_temp_record SET validation_status = #{status}, discard_flag = #{discardFlag},"
@@ -302,10 +375,10 @@ public interface ImportTaskMapper {
 
     /** 采集执行产生的导入任务（含采集任务关联与拉取字节数，collect_status=RUNNING）。 */
     @Insert("INSERT INTO import_task (task_code, file_name, file_object_key, file_size_bytes,"
-            + " source_channel, total_records, status, collect_task_id, collect_status, fetched_bytes)"
-            + " VALUES (#{taskCode}, #{fileName}, #{fileObjectKey}, #{fileSizeBytes},"
-            + " #{sourceChannel}, #{totalRecords}, #{status}, #{collectTaskId}, #{collectStatus},"
-            + " #{fetchedBytes})")
+            + " source_channel, total_records, status, batch_status, collect_task_id, collect_status,"
+            + " fetched_bytes) VALUES (#{taskCode}, #{fileName}, #{fileObjectKey}, #{fileSizeBytes},"
+            + " #{sourceChannel}, #{totalRecords}, #{status}, #{batchStatus}, #{collectTaskId},"
+            + " #{collectStatus}, #{fetchedBytes})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertCollected(ImportTaskEntity task);
 

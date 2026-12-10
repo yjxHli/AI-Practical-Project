@@ -40,14 +40,24 @@ public class SuggestionResultService {
         this.assembler = assembler;
     }
 
-    /** 写入一批建议并返回条数；编号缺失/类型状态非法显式失败。 */
+    /** 写入一批建议并返回条数；编号缺失/类型状态非法显式失败；同编号复用既有记录。 */
     @Transactional
     public int persist(List<SuggestionResultItem> items) {
         if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("建议结果缺少建议条目");
         }
         for (SuggestionResultItem item : items) {
-            suggestionMapper.insert(toEntity(item));
+            SuggestionEntity entity = toEntity(item);
+            SuggestionEntity existing = suggestionMapper.findByCode(entity.getSuggestionCode());
+            if (existing == null) {
+                suggestionMapper.insert(entity);
+                continue;
+            }
+            // 同日重跑/消息重试：复用编号，仅更新内容，保留人工确认后的状态与版本（INV-05）。
+            entity.setId(existing.getId());
+            entity.setStatus(existing.getStatus());
+            entity.setVersion(existing.getVersion());
+            suggestionMapper.updateContent(entity);
         }
         return items.size();
     }

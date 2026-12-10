@@ -1,52 +1,69 @@
 <template>
   <section class="mapping-panel">
-    <div v-if="view" class="stage-summary">
-      <p class="stage-task" data-testid="mapping-task-code">任务编码：{{ view.taskCode }}</p>
-      <p class="stage-hint">当前阶段：字段映射 · 已自动匹配 {{ mappedCount }} / {{ rules.length }} 个字段</p>
-    </div>
-
-    <div v-if="view" class="file-bar" data-testid="mapping-file-bar">
-      <div class="file-info">
-        <strong data-testid="mapping-file-name">{{ view.fileName }}</strong>
-        <span data-testid="mapping-file-meta">{{ fileMeta }}</span>
-      </div>
-      <div class="match-progress">
-        <span data-testid="mapping-progress">自动匹配 {{ mappedCount }} / {{ rules.length }}</span>
-        <progress :value="mappedCount" :max="Math.max(1, rules.length)" />
-      </div>
-      <button class="ghost-btn" data-testid="automatch" @click="onAutomatch">
-        自动匹配剩余字段
-      </button>
-    </div>
-
-    <p v-if="errorMessage" class="error" data-testid="mapping-error">{{ errorMessage }}</p>
-    <p v-if="feedback" class="feedback" data-testid="mapping-feedback">{{ feedback }}</p>
-
-    <p v-if="pendingConfirmCount > 0" class="warning" data-testid="mapping-pending-warning">
-      检测到 {{ pendingConfirmCount }} 个字段需要人工确认。AI 语义匹配已给出建议，请核对后保存映射。
+    <p v-if="view" class="mb-2 text-[9px] text-[#8a99a7]" data-testid="mapping-task-code">
+      任务编码：{{ view.taskCode }} · 当前阶段：字段映射 · 已自动匹配 {{ mappedCount }} / {{ rules.length }} 个字段
     </p>
 
-    <div v-if="rules.length > 0" class="table-wrap">
-      <table class="mapping-rules">
-        <thead>
+    <div v-if="view" class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[#d9e6f1] bg-[#f7fbfe] px-3 py-2.5" data-testid="mapping-file-bar">
+      <div class="flex items-center gap-2.5">
+        <svg class="ic text-[22px] text-[#218467]" aria-hidden="true"><use href="#i-file-check-bold-duotone" /></svg>
+        <div>
+          <div class="text-[10px] font-medium text-[#31536b]" data-testid="mapping-file-name">{{ view.fileName }}</div>
+          <div class="text-[8px] text-[#8192a1]" data-testid="mapping-file-meta">{{ fileMeta }}</div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-4 text-[9px]">
+        <span class="text-[#607b8e]">自动匹配 <strong class="num text-[#1d6697]" data-testid="mapping-progress">{{ mappedCount }} / {{ rules.length }}</strong></span>
+        <div class="h-1.5 w-[90px] overflow-hidden rounded-full bg-[#dfeaf3]">
+          <div class="h-full rounded-full bg-[#2b7dab]" :style="{ width: `${progressPercent}%` }"></div>
+        </div>
+        <button
+          class="rounded border border-[#cfe0ec] bg-white px-2 py-1 text-[8px] text-[#2c6a91] hover:bg-[#f3f9fd]"
+          type="button"
+          data-testid="automatch"
+          @click="onAutomatch"
+        >
+          自动匹配剩余字段
+        </button>
+      </div>
+    </div>
+
+    <p v-if="errorMessage" class="mt-2.5 rounded-sm border border-[#f0c8bf] bg-[#fff4f1] px-3 py-2 text-[9px] text-[#a8382f]" data-testid="mapping-error">{{ errorMessage }}</p>
+    <p v-if="feedback" class="mt-2.5 rounded-sm border border-[#cfe3d9] bg-[#f2fbf7] px-3 py-2 text-[9px] text-[#177f59]" data-testid="mapping-feedback">{{ feedback }}</p>
+
+    <div v-if="pendingConfirmCount > 0" class="mt-2.5 flex items-start gap-2 rounded-sm border border-[#f0ddb8] bg-[#fffaf1] px-3 py-2 text-[9px] leading-4 text-[#846538]" data-testid="mapping-pending-warning">
+      <svg class="ic mt-0.5 shrink-0 text-[12px] text-[#b88534]" aria-hidden="true"><use href="#i-danger-triangle-linear" /></svg>
+      <span>检测到 {{ pendingConfirmCount }} 个字段需要人工确认。AI 语义匹配已给出建议，请核对后保存映射。</span>
+    </div>
+
+    <div v-if="rules.length > 0" class="mt-3 overflow-x-auto rounded border border-[#e3ebf3]">
+      <table class="w-full min-w-[760px] border-collapse text-left">
+        <thead class="bg-[#f6f9fb] text-[9px] text-[#718396]">
           <tr>
-            <th>源文件字段</th>
-            <th>示例值</th>
-            <th>系统字段</th>
-            <th>匹配方式</th>
-            <th>置信度</th>
-            <th>状态</th>
+            <th class="px-3 py-2 font-medium">源文件字段</th>
+            <th class="px-3 py-2 font-medium">示例值</th>
+            <th class="px-3 py-2 font-medium">系统字段</th>
+            <th class="px-3 py-2 font-medium">匹配方式</th>
+            <th class="px-3 py-2 font-medium">置信度</th>
+            <th class="px-3 py-2 font-medium">状态</th>
           </tr>
         </thead>
-        <tbody>
-          <tr v-for="(rule, index) in rules" :key="rule.sourceCol" :data-testid="`rule-${rule.sourceCol}`">
-            <td class="source-col">{{ rule.sourceCol }}</td>
-            <td class="sample-col" :data-testid="`mapping-sample-${rule.sourceCol}`">
+        <tbody class="divide-y divide-[#edf2f6] text-[9.5px] text-[#455b6f]">
+          <tr
+            v-for="(rule, index) in rules"
+            :key="rule.sourceCol"
+            :class="rule.needConfirm ? 'bg-[#f8fbfe]' : ''"
+            :data-testid="`rule-${rule.sourceCol}`"
+          >
+            <td class="px-3 py-2 font-medium text-[#2e4b61]">{{ rule.sourceCol }}</td>
+            <td class="px-3 py-2 text-[#718596]" :data-testid="`mapping-sample-${rule.sourceCol}`">
               {{ sampleOf(rule.sourceCol) }}
             </td>
-            <td class="target-col">
+            <td class="px-3 py-2">
               <select
                 v-model="rules[index].targetField"
+                class="h-6 min-w-[106px] rounded border bg-white px-1.5 text-[9px] outline-none"
+                :class="rule.needConfirm ? 'border-[#e3c98f] bg-[#fffdf8] text-[#825f24]' : 'border-[#d7e3ed] text-[#31536b]'"
                 :data-testid="`mapping-target-${rule.sourceCol}`"
               >
                 <option value="">请选择系统字段</option>
@@ -55,16 +72,16 @@
                 </option>
               </select>
             </td>
-            <td :data-testid="`mapping-method-${rule.sourceCol}`">
-              <span class="method-tag">{{ methodLabel(rule.source) }}</span>
+            <td class="px-3 py-2" :data-testid="`mapping-method-${rule.sourceCol}`">
+              <span class="rounded-sm bg-[#eef5fb] px-1.5 py-0.5 text-[8px] text-[#3d6c8a]">{{ methodLabel(rule.source) }}</span>
             </td>
-            <td class="confidence-col">
+            <td class="num px-3 py-2" :class="rule.needConfirm ? 'text-[#9b773b]' : 'text-[#637f93]'">
               {{ rule.confidence === null ? '—' : `${rule.confidence}%` }}
             </td>
-            <td class="status-col">
+            <td class="px-3 py-2">
               <span
-                class="status-chip"
-                :class="rule.targetField && !rule.needConfirm ? 'status-chip--mapped' : 'status-chip--pending'"
+                class="rounded-sm px-1.5 py-0.5 text-[8px]"
+                :class="rule.targetField && !rule.needConfirm ? 'bg-[#eaf7f1] text-[#1a7d5b]' : 'bg-[#fff5e5] text-[#96661e]'"
                 :data-testid="`mapping-status-${rule.sourceCol}`"
               >
                 {{ statusLabel(rule) }}
@@ -72,14 +89,14 @@
               <span
                 v-if="rule.needConfirm"
                 :data-testid="`mapping-confirm-${rule.sourceCol}`"
-                class="need-confirm"
+                class="ml-1 text-[8px] text-[#96661e]"
               >
                 待确认
               </span>
               <span
                 v-if="rule.suggestion"
                 :data-testid="`mapping-suggestion-${rule.sourceCol}`"
-                class="mapping-suggestion"
+                class="mt-1 block text-[8px] text-[#93a1ae]"
               >
                 {{ rule.suggestion }}
               </span>
@@ -89,47 +106,78 @@
       </table>
     </div>
 
-    <div v-if="industries.length > 0" data-testid="industry-section" class="industry-section">
-      <h3>待确认企业行业（文件未提供行业）</h3>
-      <div v-for="(industry, index) in industries" :key="industry.companyName" class="industry-row">
-        <span>{{ industry.companyName }}</span>
-        <span v-if="industry.needConfirm" class="industry-need-confirm">需人工确认</span>
-        <input
-          v-model="industries[index].industry"
-          :data-testid="`industry-input-${industry.companyName}`"
-          placeholder="请输入企业行业"
-        />
+    <div v-if="industries.length > 0" class="mt-3 rounded border border-[#e3ebf3] bg-[#fbfcfd] p-3" data-testid="industry-section">
+      <h3 class="text-[10px] font-semibold text-[#31536b]">待确认企业行业（文件未提供行业）</h3>
+      <div class="mt-2 space-y-2">
+        <div v-for="(industry, index) in industries" :key="industry.companyName" class="flex flex-wrap items-center gap-2">
+          <span class="min-w-[140px] text-[9px] text-[#536b7e]">{{ industry.companyName }}</span>
+          <span v-if="industry.needConfirm" class="rounded-sm bg-[#fff5e5] px-1.5 py-0.5 text-[8px] text-[#96661e]">需人工确认</span>
+          <input
+            v-model="industries[index].industry"
+            class="h-7 flex-1 rounded border border-[#d7e3ed] bg-white px-2 text-[9px] outline-none"
+            placeholder="请输入企业行业"
+            :data-testid="`industry-input-${industry.companyName}`"
+          />
+        </div>
       </div>
     </div>
 
     <p
       v-if="missingRequiredLabels.length > 0"
-      class="mapping-warning"
+      class="mt-2.5 rounded-sm border border-[#f0ddb8] bg-[#fffaf1] px-3 py-2 text-[9px] text-[#846538]"
       data-testid="mapping-required-warning"
     >
       必填字段未映射：{{ missingRequiredLabels.join('、') }}（保存后相关记录将进入校验失败明细）
     </p>
 
-    <div class="mapping-footer">
+    <div class="mt-2 flex items-center justify-between text-[8px] text-[#93a1ae]">
       <span>显示 {{ rules.length }} / {{ rules.length }} 个字段（系统字段为下拉可修改）</span>
-      <span class="footer-note">字段映射将影响后续字段校验与数据分析</span>
+      <span>字段映射将影响后续字段校验与数据分析</span>
     </div>
 
-    <div class="mapping-actions">
-      <button data-testid="abandon-mapping" class="ghost-btn" :disabled="busy" @click="onAbandon">
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#edf2f6] pt-3">
+      <button
+        class="flex h-8 items-center gap-1 rounded border border-[#e6c4c4] bg-white px-3 text-[10px] text-[#a8382f] hover:bg-[#fdf4f3] disabled:opacity-60"
+        type="button"
+        data-testid="abandon-mapping"
+        :disabled="busy"
+        @click="onAbandon"
+      >
         放弃匹配
       </button>
-      <button data-testid="save-mapping" class="ghost-btn" :disabled="busy" @click="onSave">
-        保存映射
-      </button>
-      <button data-testid="start-validation" class="primary" :disabled="busy" @click="onValidate">
-        开始数据校验
-      </button>
+      <div class="flex items-center gap-2">
+        <button
+          class="h-8 rounded border border-[#d3dfe9] px-3 text-[10px] text-[#5d7284] hover:bg-[#f7fafc] disabled:opacity-60"
+          type="button"
+          data-testid="save-mapping"
+          :disabled="busy"
+          @click="onSave"
+        >
+          保存映射
+        </button>
+        <button
+          class="flex h-8 items-center gap-1.5 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white hover:bg-[#0b4a7a] disabled:opacity-60"
+          type="button"
+          data-testid="start-validation"
+          :disabled="busy"
+          @click="onValidate"
+        >
+          开始数据校验
+          <svg class="ic text-[13px]" aria-hidden="true"><use href="#i-alt-arrow-right-linear" /></svg>
+        </button>
+      </div>
     </div>
 
-    <div v-if="showAbandonConfirm" data-testid="abandon-confirm" class="abandon-confirm">
-      <p>放弃匹配将终止本次导入且不产生任何入库数据。</p>
-      <button data-testid="confirm-abandon" @click="onConfirmAbandon">确认放弃</button>
+    <div v-if="showAbandonConfirm" class="mt-3 rounded-sm border border-[#f0c8bf] bg-[#fff4f1] px-3 py-2.5" data-testid="abandon-confirm">
+      <p class="text-[9px] text-[#a8382f]">放弃匹配将终止本次导入且不产生任何入库数据。</p>
+      <button
+        class="mt-2 h-7 rounded border border-[#e6c4c4] bg-white px-3 text-[9px] font-medium text-[#a8382f] hover:bg-[#fdf4f3]"
+        type="button"
+        data-testid="confirm-abandon"
+        @click="onConfirmAbandon"
+      >
+        确认放弃
+      </button>
     </div>
   </section>
 </template>
@@ -192,6 +240,11 @@ const showAbandonConfirm = ref(false)
 const busy = ref(false)
 
 const mappedCount = computed(() => rules.value.filter((rule) => rule.targetField).length)
+
+/** 自动匹配进度（原型文件信息条右侧进度条）。 */
+const progressPercent = computed(() =>
+  rules.value.length === 0 ? 0 : Math.round((mappedCount.value / rules.value.length) * 100)
+)
 
 const pendingConfirmCount = computed(
   () => rules.value.filter((rule) => rule.needConfirm).length
@@ -438,20 +491,6 @@ function messageOf(error: unknown): string {
   accent-color: var(--color-accent, #2f6bff);
 }
 
-.ghost-btn {
-  padding: 6px 12px;
-  border: 1px solid var(--color-border, #e6eaf2);
-  border-radius: 6px;
-  background: var(--color-surface, #ffffff);
-  color: var(--color-text, #1f2a3d);
-  font-size: 12px;
-}
-
-.ghost-btn:hover {
-  border-color: var(--color-accent, #2f6bff);
-  color: var(--color-accent, #2f6bff);
-}
-
 .error {
   margin: 0;
   color: var(--color-danger, #d14343);
@@ -606,19 +645,6 @@ function messageOf(error: unknown): string {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-}
-
-.primary {
-  padding: 9px 18px;
-  border: none;
-  border-radius: 6px;
-  background: var(--color-accent, #2f6bff);
-  color: #ffffff;
-  font-size: 13px;
-}
-
-.primary:hover {
-  background: #2456d8;
 }
 
 .abandon-confirm {

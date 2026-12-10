@@ -46,6 +46,8 @@ export interface ReportCommand {
   year?: number
   fileName?: string
   fileContentBase64?: string
+  /** 报告编制时手动关联的专业调整建议 id（可多选）。 */
+  suggestionIds?: number[]
 }
 
 /** 在线阅读：封面/目录/摘要/指标卡。 */
@@ -108,6 +110,7 @@ export interface ReviewStage {
   reviewStatus: string
   reviewTime: string | null
   reviewer: string | null
+  opinion: string | null
 }
 
 export interface ReviewProgress {
@@ -163,6 +166,15 @@ export function fetchAnnualStats(year: number): Promise<AnnualStats> {
   return request<AnnualStats>({ url: '/reports/annual-stats', method: 'get', params: { year } })
 }
 
+/** 生成/重新生成年度关键结论：POST /reports/annual-conclusions/generate。 */
+export function generateAnnualConclusions(year: number): Promise<KeyConclusion[]> {
+  return request<KeyConclusion[]>({
+    url: '/reports/annual-conclusions/generate',
+    method: 'post',
+    data: { year }
+  })
+}
+
 /** 近三年建设成效：GET /reports/three-year。 */
 export function fetchThreeYear(): Promise<ThreeYearStats> {
   return request<ThreeYearStats>({ url: '/reports/three-year', method: 'get' })
@@ -171,6 +183,33 @@ export function fetchThreeYear(): Promise<ThreeYearStats> {
 /** 评审与发布进度：GET /reports/{id}/review-progress。 */
 export function fetchReviewProgress(id: number): Promise<ReviewProgress> {
   return request<ReviewProgress>({ url: `/reports/${id}/review-progress`, method: 'get' })
+}
+
+export type ReportReviewAction = 'APPROVE' | 'REJECT'
+
+export interface ReportReviewCommand {
+  action: ReportReviewAction
+  opinion: string
+}
+
+/** 当前报告评审阶段通过/驳回：POST /reports/{id}/review。 */
+export function submitReportReview(
+  id: number,
+  command: ReportReviewCommand
+): Promise<ReviewProgress> {
+  return request<ReviewProgress>({
+    url: `/reports/${id}/review`,
+    method: 'post',
+    data: command
+  })
+}
+
+/** 发起报告评审：POST /reports/{id}/review/initiate（为历史报告补初始化，幂等）。 */
+export function initiateReportReview(id: number): Promise<ReviewProgress> {
+  return request<ReviewProgress>({
+    url: `/reports/${id}/review/initiate`,
+    method: 'post'
+  })
 }
 
 /** 专家评审意见：GET /reports/{id}/review-opinions。 */

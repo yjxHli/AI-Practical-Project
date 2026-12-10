@@ -12,6 +12,7 @@ import { ApiError } from '../../types/api'
 
 /**
  * 关键操作复核功能区：待复核列表、通过/驳回；驳回原因必填，本人不可复核本人事项（服务端强校验）。
+ * 视觉对齐 prototype.html `data-page="review"`：三张统计卡 + 待复核事项列表 + 复核记录。
  * Implements: spec.md#REQ-74、AC-92；plan.md#3.2 /api/v1/admin/approvals。
  */
 
@@ -22,8 +23,6 @@ const canReview = computed(() => can('关键操作复核'))
 
 const STATUS_OPTIONS: Array<{ value: ApprovalStatus | ''; label: string }> = [
   { value: 'PENDING', label: '待复核' },
-  { value: 'APPROVED', label: '已复核' },
-  { value: 'REJECTED', label: '已驳回' },
   { value: '', label: '全部' }
 ]
 
@@ -31,6 +30,9 @@ const activeStatus = ref<ApprovalStatus | ''>('PENDING')
 const page = ref(1)
 const records = ref<ApprovalVO[]>([])
 const total = ref(0)
+const pendingTotal = ref(0)
+const approvedTotal = ref(0)
+const rejectedTotal = ref(0)
 const loading = ref(false)
 const message = ref('')
 const error = ref('')
@@ -42,10 +44,14 @@ const rejectError = ref('')
 const rejectSubmitting = ref(false)
 
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
+const historyRecords = computed(() =>
+  records.value.filter((item) => item.status !== 'PENDING').slice(0, 5)
+)
 
 onMounted(() => {
   if (canReview.value) {
     void load()
+    void loadCounts()
   }
 })
 
@@ -73,6 +79,24 @@ async function load(): Promise<void> {
   }
 }
 
+/** 统计卡数据：待复核 / 累计通过 / 累计驳回（只读计数，不改变复核流程）。 */
+async function loadCounts(): Promise<void> {
+  try {
+    const [pending, approved, rejected] = await Promise.all([
+      fetchApprovals('PENDING', 1, 1),
+      fetchApprovals('APPROVED', 1, 1),
+      fetchApprovals('REJECTED', 1, 1)
+    ])
+    pendingTotal.value = pending.total
+    approvedTotal.value = approved.total
+    rejectedTotal.value = rejected.total
+  } catch {
+    pendingTotal.value = 0
+    approvedTotal.value = 0
+    rejectedTotal.value = 0
+  }
+}
+
 async function changePage(delta: number): Promise<void> {
   const next = page.value + delta
   if (next < 1 || next > pageCount.value) {
@@ -90,6 +114,7 @@ async function approve(item: ApprovalVO): Promise<void> {
     await approveApproval(item.approvalId)
     message.value = `复核单 ${item.approvalId} 已复核通过`
     await load()
+    await loadCounts()
   } catch (cause) {
     error.value = toMessage(cause)
   } finally {
@@ -129,6 +154,7 @@ async function submitReject(): Promise<void> {
     message.value = `复核单 ${target.approvalId} 已驳回`
     rejectTarget.value = null
     await load()
+    await loadCounts()
   } catch (cause) {
     rejectError.value = toMessage(cause)
   } finally {
@@ -147,51 +173,81 @@ function formatTime(value: string | null): string {
 
 <template>
   <section v-if="canReview" class="approval-panel" data-testid="approval-panel">
-    <header class="panel-header">
-      <h3>关键操作复核</h3>
-      <span class="hint">账号停用、密码重置、角色权限、模型 Key 与参数配置需复核后生效；本人不可复核本人事项（AC-92）</span>
-    </header>
+    <section class="grid grid-cols-2 gap-3.5 xl:grid-cols-3">
+      <div class="rounded-md border border-[#dce5ef] bg-white p-4">
+        <div class="text-[11px] text-[#677b8f]">待复核</div>
+        <div class="num mt-2 text-[26px] font-semibold text-[#122d49]" data-testid="approval-stat-pending">{{ pendingTotal }}</div>
+        <div class="mt-1 text-[10px] text-[#9b8a72]">仅本人以外事项可复核</div>
+      </div>
+      <div class="rounded-md border border-[#dce5ef] bg-white p-4">
+        <div class="text-[11px] text-[#677b8f]">累计通过</div>
+        <div class="num mt-2 text-[26px] font-semibold text-[#122d49]" data-testid="approval-stat-approved">{{ approvedTotal }}</div>
+        <div class="mt-1 text-[10px] text-[#8c9ba9]">仅具复核权限角色可操作</div>
+      </div>
+      <div class="rounded-md border border-[#dce5ef] bg-white p-4">
+        <div class="text-[11px] text-[#677b8f]">累计驳回</div>
+        <div class="num mt-2 text-[26px] font-semibold text-[#122d49]" data-testid="approval-stat-rejected">{{ rejectedTotal }}</div>
+        <div class="mt-1 text-[10px] text-[#8c9ba9]">驳回需填写原因并写入日志</div>
+      </div>
+    </section>
 
-    <nav class="status-tabs">
-      <button
-        v-for="option in STATUS_OPTIONS"
-        :key="option.value || 'ALL'"
-        type="button"
-        :class="{ active: activeStatus === option.value }"
-        :data-testid="`approval-filter-${option.value || 'ALL'}`"
-        @click="activeStatus = option.value"
-      >
-        {{ option.label }}
-      </button>
-    </nav>
+    <p v-if="message" class="mt-3 rounded-sm border border-[#cfe3d9] bg-[#f2fbf7] px-3 py-2 text-[10px] text-[#177f59]" data-testid="approval-message">{{ message }}</p>
+    <p v-if="error" class="mt-3 rounded-sm border border-[#f0c8bf] bg-[#fff4f1] px-3 py-2 text-[10px] text-[#b91c1c]" data-testid="approval-error">{{ error }}</p>
 
-    <p v-if="message" class="panel-message" data-testid="approval-message">{{ message }}</p>
-    <p v-if="error" class="panel-error" data-testid="approval-error">{{ error }}</p>
-    <p v-if="loading" class="empty-state">加载中…</p>
+    <section class="mt-4 grid grid-cols-12 gap-4">
+      <article class="col-span-12 rounded-md border border-[#dbe5ef] bg-white shadow-[0_1px_2px_rgba(15,40,70,0.03)] xl:col-span-8">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#edf2f7] px-4 py-3">
+          <h3 class="text-[13px] font-semibold text-[#17344f]">待复核事项</h3>
+          <div class="flex gap-1">
+            <button
+              v-for="option in STATUS_OPTIONS"
+              :key="option.value || 'ALL'"
+              class="rounded px-2.5 py-1 text-[9px]"
+              :class="activeStatus === option.value
+                ? 'bg-[#0f5b95] font-medium text-white'
+                : 'text-[#607487] hover:bg-[#eef4f9]'"
+              type="button"
+              :data-testid="`approval-filter-${option.value || 'ALL'}`"
+              @click="activeStatus = option.value"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
 
-    <table v-else-if="records.length" class="approval-table" data-testid="approval-table">
-      <thead>
-        <tr>
-          <th>复核单号</th>
-          <th>操作类型</th>
-          <th>提交人</th>
-          <th>提交时间</th>
-          <th>状态</th>
-          <th>复核意见</th>
-          <th>操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="item in records" :key="item.approvalId" :data-testid="`approval-row-${item.approvalId}`">
-          <td>{{ item.approvalId }}</td>
-          <td>{{ item.operationTypeName ?? item.operationType }}</td>
-          <td>{{ item.submitterId ?? '—' }}</td>
-          <td>{{ formatTime(item.createdAt) }}</td>
-          <td>{{ item.statusName ?? item.status }}</td>
-          <td class="comment">{{ item.reviewComment || '—' }}</td>
-          <td class="actions">
-            <template v-if="item.status === 'PENDING'">
+        <p v-if="loading" class="p-4 text-[10px] text-[#8a99a7]">加载中…</p>
+        <div v-else-if="records.length" class="space-y-2 p-4" data-testid="approval-table">
+          <article
+            v-for="item in records"
+            :key="item.approvalId"
+            class="rounded-sm border border-[#e1eaf2] bg-[#f9fbfd] p-3"
+            :data-testid="`approval-row-${item.approvalId}`"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 text-[10px]">
+                <span class="rounded-sm bg-[#eef5fb] px-1.5 py-0.5 text-[8px] text-[#2c6288]">
+                  {{ item.operationTypeName ?? item.operationType }}
+                </span>
+                <span class="font-medium text-[#2c4a60]">复核单 {{ item.approvalId }}</span>
+                <span class="num text-[9px] text-[#93a1ae]">{{ formatTime(item.createdAt) }}</span>
+              </div>
+              <span
+                class="rounded-sm border px-1.5 py-0.5 text-[8px]"
+                :class="item.status === 'PENDING'
+                  ? 'border-[#f0dcb8] bg-[#fffaf1] text-[#9c6a22]'
+                  : item.status === 'APPROVED'
+                    ? 'border-[#cfe3d9] bg-[#f2fbf7] text-[#177f59]'
+                    : 'border-[#f0c8bf] bg-[#fff4f1] text-[#ab4d35]'"
+              >
+                {{ item.statusName ?? item.status }}
+              </span>
+            </div>
+            <div class="mt-1.5 text-[9px] text-[#718596]">
+              提交人 {{ item.submitterId ?? '—' }} · 复核意见 {{ item.reviewComment || '—' }}
+            </div>
+            <div v-if="item.status === 'PENDING'" class="mt-2 flex justify-end gap-1.5">
               <button
+                class="rounded bg-[#0f5b95] px-2.5 py-1 text-[9px] font-medium text-white hover:bg-[#0b4b7c] disabled:opacity-60"
                 type="button"
                 :disabled="reviewingId === item.approvalId"
                 :data-testid="`approval-approve-${item.approvalId}`"
@@ -200,229 +256,94 @@ function formatTime(value: string | null): string {
                 通过
               </button>
               <button
+                class="rounded border border-[#f0c8bf] bg-[#fff4f1] px-2.5 py-1 text-[9px] text-[#ab4d35] hover:bg-[#fdece8]"
                 type="button"
-                class="danger"
                 :data-testid="`approval-reject-${item.approvalId}`"
                 @click="openReject(item)"
               >
                 驳回
               </button>
-            </template>
-            <span v-else class="readonly">已处理</span>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-else class="empty-state" data-testid="approval-empty">
-      {{ activeStatus === 'PENDING' ? '当前没有待复核事项' : '暂无复核记录' }}
-    </p>
+            </div>
+          </article>
+        </div>
+        <p v-else class="p-4 text-[10px] text-[#8a99a7]" data-testid="approval-empty">
+          {{ activeStatus === 'PENDING' ? '当前没有待复核事项。' : '暂无复核记录。' }}
+        </p>
 
-    <footer v-if="total > PAGE_SIZE" class="pager">
-      <button type="button" :disabled="page <= 1" @click="changePage(-1)">上一页</button>
-      <span data-testid="approval-page-text">第 {{ page }} / {{ pageCount }} 页 · 共 {{ total }} 条</span>
-      <button type="button" :disabled="page >= pageCount" @click="changePage(1)">下一页</button>
-    </footer>
+        <div v-if="total > PAGE_SIZE" class="flex items-center justify-between border-t border-[#edf2f7] px-4 py-2 text-[8.5px] text-[#93a1af]">
+          <button class="text-[#236a9b] hover:underline disabled:text-[#c4ced7]" type="button" :disabled="page <= 1" @click="changePage(-1)">上一页</button>
+          <span data-testid="approval-page-text">第 {{ page }} / {{ pageCount }} 页 · 共 {{ total }} 条</span>
+          <button class="text-[#236a9b] hover:underline disabled:text-[#c4ced7]" type="button" :disabled="page >= pageCount" @click="changePage(1)">下一页</button>
+        </div>
+      </article>
+
+      <aside class="col-span-12 space-y-4 xl:col-span-4">
+        <article class="rounded-md border border-[#dbe5ef] bg-white p-4">
+          <div class="flex items-center gap-2">
+            <div class="h-4 w-1 rounded-full bg-[#1b659f]"></div>
+            <h3 class="text-[13px] font-semibold text-[#17344f]">复核记录</h3>
+          </div>
+          <div v-if="historyRecords.length" class="mt-3 space-y-2">
+            <div v-for="item in historyRecords" :key="`history-${item.approvalId}`" class="flex items-start justify-between gap-2 text-[9px]">
+              <div class="min-w-0">
+                <div class="truncate text-[#4b6478]">复核单 {{ item.approvalId }} · {{ item.operationTypeName ?? item.operationType }}</div>
+                <div class="mt-0.5 text-[#93a1ae]">{{ formatTime(item.createdAt) }} · {{ item.submitterId ?? '—' }}</div>
+              </div>
+              <span class="shrink-0 text-[#718596]">{{ item.statusName ?? item.status }}</span>
+            </div>
+          </div>
+          <p v-else class="mt-3 text-[9px] text-[#93a1af]">暂无复核记录。</p>
+        </article>
+
+        <article class="rounded-md border border-[#f0dcb8] bg-[#fffaf1] p-4 text-[9px] leading-4 text-[#8a6a2c]">
+          复核规则：账号停用、密码重置、角色权限、模型 Key 与参数配置需复核后生效；提交人与复核人须为不同角色，本人不可复核本人事项，复核结论写入审计日志。
+        </article>
+      </aside>
+    </section>
 
     <div
       v-if="rejectTarget"
-      class="dialog-backdrop"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[#0b2238]/40 p-6"
       role="dialog"
       aria-modal="true"
       aria-label="驳回复核事项"
       data-testid="approval-reject-dialog"
     >
-      <div class="dialog">
-        <h4>驳回复核单 {{ rejectTarget.approvalId }}</h4>
-        <label>
-          驳回原因
+      <div class="w-full max-w-[520px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <div>
+            <h3 class="text-[14px] font-semibold text-[#17344f]">驳回复核单 {{ rejectTarget.approvalId }}</h3>
+            <p class="mt-0.5 text-[10px] text-[#8a99a7]">驳回需填写原因，原因将写入复核记录与审计日志</p>
+          </div>
+          <button class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]" type="button" @click="closeReject">
+            <svg class="ic text-[18px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <div class="p-5">
+          <label class="text-[10px] font-medium text-[#536b7e]">驳回原因</label>
           <textarea
             v-model="rejectComment"
+            class="mt-1.5 w-full rounded border border-[#d7e2ec] bg-white px-2.5 py-2 text-[10px] text-[#344d62] outline-none placeholder:text-[#a5b1bd]"
             data-testid="approval-reject-comment"
             aria-label="驳回原因"
             rows="3"
-            placeholder="必填，随复核结论记入操作日志"
+            placeholder="例如：权限范围与岗位职责不匹配，请补充说明后重新提交"
           />
-        </label>
-        <p v-if="rejectError" class="panel-error" data-testid="approval-reject-error">{{ rejectError }}</p>
-        <div class="dialog-actions">
-          <button type="button" :disabled="rejectSubmitting" @click="closeReject">取消</button>
-          <button
-            type="button"
-            class="danger"
-            :disabled="rejectSubmitting"
-            data-testid="approval-reject-submit"
-            @click="submitReject"
-          >
-            确认驳回
-          </button>
+          <p v-if="rejectError" class="mt-1.5 rounded-sm border border-[#efc7c3] bg-[#fdf4f3] px-3 py-2 text-[9px] text-[#a8382f]" data-testid="approval-reject-error">{{ rejectError }}</p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button class="h-8 rounded border border-[#d3dfe9] px-4 text-[10px] text-[#5e7284] hover:bg-[#f7fafc]" type="button" :disabled="rejectSubmitting" @click="closeReject">取消</button>
+            <button
+              class="h-8 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white hover:bg-[#0b4a7a] disabled:opacity-60"
+              type="button"
+              :disabled="rejectSubmitting"
+              data-testid="approval-reject-submit"
+              @click="submitReject"
+            >
+              确认驳回
+            </button>
+          </div>
         </div>
       </div>
     </div>
   </section>
 </template>
-
-<style scoped>
-.approval-panel {
-  padding: 0;
-  border: none;
-}
-
-.panel-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.hint {
-  color: #6b7280;
-  font-size: 12px;
-}
-
-.status-tabs {
-  display: flex;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.status-tabs button {
-  padding: 6px 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #4b5563;
-  cursor: pointer;
-}
-
-.status-tabs button.active {
-  border-color: #2563eb;
-  color: #2563eb;
-}
-
-.approval-table {
-  width: 100%;
-  margin-top: 12px;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-.approval-table th,
-.approval-table td {
-  padding: 8px;
-  border-bottom: 1px solid #e5e7eb;
-  text-align: left;
-  vertical-align: top;
-}
-
-.comment {
-  max-width: 220px;
-  word-break: break-word;
-}
-
-.actions {
-  white-space: nowrap;
-}
-
-.actions button {
-  margin-right: 6px;
-  padding: 4px 10px;
-  border: 1px solid #d1d5db;
-  border-radius: 4px;
-  background: #ffffff;
-  cursor: pointer;
-}
-
-.actions button.danger {
-  border-color: #fca5a5;
-  color: #b91c1c;
-}
-
-.readonly {
-  color: #9ca3af;
-  font-size: 12px;
-}
-
-.panel-message {
-  margin-top: 10px;
-  color: #047857;
-}
-
-.panel-error {
-  margin-top: 10px;
-  color: #b91c1c;
-}
-
-.empty-state {
-  margin-top: 12px;
-  color: #6b7280;
-  font-size: 14px;
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 12px;
-  font-size: 13px;
-  color: #4b5563;
-}
-
-.dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.35);
-}
-
-.dialog {
-  width: 420px;
-  max-width: calc(100vw - 32px);
-  padding: 18px;
-  border-radius: 10px;
-  background: #ffffff;
-}
-
-.dialog h4 {
-  margin: 0 0 12px;
-}
-
-.dialog label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  color: #374151;
-}
-
-.dialog textarea {
-  padding: 8px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font: inherit;
-  resize: vertical;
-}
-
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.dialog-actions button {
-  padding: 6px 14px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  background: #ffffff;
-  cursor: pointer;
-}
-
-.dialog-actions button.danger {
-  border-color: #fca5a5;
-  color: #b91c1c;
-}
-</style>

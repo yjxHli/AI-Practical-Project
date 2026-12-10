@@ -49,11 +49,82 @@ export function updateDuplicateFlag(id: number, duplicate: boolean): Promise<voi
   })
 }
 
-/** 岗位族人工校正：固定三类编码 SOFTWARE_RD/DATA_AI/TEST_OPS。 */
+/** 岗位族人工校正：固定四类编码 SOFTWARE_RD/DATA_AI/TEST_OPS/PRODUCT_DESIGN。 */
 export function correctJobFamily(id: number, jobFamily: string): Promise<void> {
   return request<void>({
     url: `/data/records/${id}/job-family`,
     method: 'put',
     data: { jobFamily }
+  })
+}
+
+/** 数据质量概览：待处理/重复/缺失/未匹配、规则启停、本周处置与留痕率。 */
+export interface QualityOverview {
+  pendingCount: number
+  duplicateCount: number
+  missingCount: number
+  unmatchedCount: number
+  ruleTotal: number
+  ruleEnabled: number
+  ruleDisabled: number
+  weeklyHandledCount: number
+  traceRatePercent: number | null
+}
+
+/** 问题记录：issueType 为 DUPLICATE/MISSING/UNMATCHED。 */
+export interface QualityIssue {
+  id: number
+  jobName: string
+  companyName: string
+  sourceChannel: string | null
+  publishDate: string
+  issueType: string
+}
+
+export interface CleanRule {
+  ruleCode: string
+  ruleName: string
+  enabled: boolean
+  params: string | null
+  updatedBy: string | null
+  updatedAt: string | null
+}
+
+export interface QualityLedgerItem {
+  id: number
+  importTaskCode: string
+  issueType: string
+  recordCount: number
+  action: string
+  ruleCode: string | null
+  handledBy: string | null
+  handledAt: string
+}
+
+export function fetchQualityOverview(): Promise<QualityOverview> {
+  return request<QualityOverview>({ url: '/quality/overview', method: 'get' })
+}
+
+export function fetchQualityIssues(): Promise<QualityIssue[]> {
+  return request<QualityIssue[]>({ url: '/quality/issues', method: 'get' })
+}
+
+export function fetchCleanRules(): Promise<CleanRule[]> {
+  return request<CleanRule[]>({ url: '/quality/rules', method: 'get' })
+}
+
+export function updateCleanRule(ruleCode: string, enabled: boolean): Promise<CleanRule> {
+  return request<CleanRule>({
+    url: '/quality/rules',
+    method: 'put',
+    data: { ruleCode, enabled }
+  })
+}
+
+export function fetchQualityLedger(pageSize = 5): Promise<{ records: QualityLedgerItem[] }> {
+  return request<{ records: QualityLedgerItem[] }>({
+    url: '/quality/ledger',
+    method: 'get',
+    params: { page: 1, pageSize }
   })
 }

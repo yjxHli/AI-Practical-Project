@@ -30,8 +30,8 @@ public class AccountService {
 
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_DISABLED = "DISABLED";
-    private static final Pattern PASSWORD_RULE = Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d).{8,}$");
-    private static final String PASSWORD_MESSAGE = "密码需 8 位以上且包含字母和数字";
+    private static final Pattern PASSWORD_RULE = Pattern.compile("^.{6,}$");
+    private static final String PASSWORD_MESSAGE = "密码需 6 位以上";
 
     private final SysAccountMapper accountMapper;
     private final PasswordEncoder passwordEncoder;

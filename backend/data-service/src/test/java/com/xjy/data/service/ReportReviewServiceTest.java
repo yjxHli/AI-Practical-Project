@@ -1,9 +1,11 @@
 package com.xjy.data.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xjy.context.UserContext;
 import com.xjy.data.controller.ReportReviewController;
 import com.xjy.data.mapper.ReportMapper;
 import com.xjy.data.model.ReportEntity;
+import com.xjy.data.model.ReportReviewCmd;
 import com.xjy.data.model.ReviewOpinionCmd;
 import com.xjy.data.model.ReviewOpinionVO;
 import com.xjy.data.model.ReviewProgressVO;
@@ -53,14 +55,20 @@ class ReportReviewServiceTest {
             + "\"reviewTime\":null,\"reviewer\":null}],"
             + "\"expertCount\":3,\"opinionDeadline\":\"2026-12-05\",\"viewed\":true}";
 
+    private static final UserContext.CurrentUser REVIEWER = new UserContext.CurrentUser(
+            4001L, List.of("专业负责人"), List.of("报告审阅"), "全校");
+
     private ReportMapper reportMapper;
+    private AdjustmentWindowService adjustmentWindowService;
     private ReportReviewService service;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         reportMapper = mock(ReportMapper.class);
-        service = new ReportReviewService(reportMapper, new ObjectMapper());
+        adjustmentWindowService = mock(AdjustmentWindowService.class);
+        service = new ReportReviewService(reportMapper, new ObjectMapper(),
+                adjustmentWindowService);
         mockMvc = MockMvcBuilders.standaloneSetup(new ReportReviewController(service))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -148,14 +156,142 @@ class ReportReviewServiceTest {
         assertThat(created.opinionText()).isEqualTo("建议补充数据来源");
         assertThat(created.recordedAt()).isNotBlank();
 
+        ArgumentCaptor<String> progressCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> opinionsCaptor = ArgumentCaptor.forClass(String.class);
-        verify(reportMapper).updateReviewData(eq(1L), eq(PROGRESS_JSON), opinionsCaptor.capture());
+        verify(reportMapper).updateReviewData(eq(1L), progressCaptor.capture(),
+                opinionsCaptor.capture());
+        ReviewProgressVO updated = new ObjectMapper().readValue(progressCaptor.getValue(),
+                ReviewProgressVO.class);
+        assertThat(updated.expertCount()).isEqualTo(2);
+        assertThat(updated.viewed()).isTrue();
         List<ReviewOpinionVO> saved = new ObjectMapper().readValue(opinionsCaptor.getValue(),
                 new com.fasterxml.jackson.core.type.TypeReference<List<ReviewOpinionVO>>() {
                 });
         assertThat(saved).hasSize(2);
         assertThat(saved.get(1).expertName()).isEqualTo("王教授");
         verify(reportMapper, never()).updateStatus(anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("AC-63 校领导审阅通过：阶段推进并记录评审人/意见/时间")
+    void ac63_approveAdvancesStage() throws Exception {
+        ReportEntity entity = entity(1L);
+        entity.setReviewProgressJson(progressJson("已完成", "进行中", "未开始", "未开始"));
+        when(reportMapper.findById(1L)).thenReturn(entity);
+        when(reportMapper.updateReviewData(eq(1L), anyString(), anyString())).thenReturn(1);
+        when(reportMapper.updateStatus(eq(1L), anyString())).thenReturn(1);
+
+        ReviewProgressVO updated = service.review(1L,
+                new ReportReviewCmd("APPROVE", "同意进入专家评审"), REVIEWER);
+
+        assertThat(updated.stages().get(1).reviewStatus()).isEqualTo("已通过");
+        assertThat(updated.stages().get(1).opinion()).isEqualTo("同意进入专家评审");
+        assertThat(updated.stages().get(1).reviewer()).isEqualTo("用户 4001");
+        assertThat(updated.stages().get(1).reviewTime()).isNotBlank();
+        assertThat(updated.stages().get(2).reviewStatus()).isEqualTo("进行中");
+        verify(reportMapper).updateStatus(1L, "REVIEWING");
+    }
+
+    @Test
+    @DisplayName("AC-63 驳回：未填写意见显式 400 且不更新")
+    void ac63_rejectRequiresOpinion() {
+        ReportEntity entity = entity(1L);
+        when(reportMapper.findById(1L)).thenReturn(entity);
+
+        assertThatThrownBy(() -> service.review(1L,
+                new ReportReviewCmd("REJECT", "  "), REVIEWER))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.PARAM_INVALID);
+        verify(reportMapper, never()).updateReviewData(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("AC-63 外部专家评审无意见：不得通过，显式 409")
+    void ac63_expertStageRequiresOpinion() throws Exception {
+        ReportEntity entity = entity(1L);
+        entity.setReviewProgressJson(progressJson("已完成", "已完成", "进行中", "未开始"));
+        entity.setReviewOpinionsJson(null);
+        when(reportMapper.findById(1L)).thenReturn(entity);
+
+        assertThatThrownBy(() -> service.review(1L,
+                new ReportReviewCmd("APPROVE", null), REVIEWER))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.CONFLICT);
+        verify(reportMapper, never()).updateReviewData(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("AC-63 最终阶段通过：报告状态置为已发布")
+    void ac63_finalStagePublishes() throws Exception {
+        ReportEntity entity = entity(1L);
+        entity.setReviewProgressJson(progressJson("已完成", "已完成", "已完成", "进行中"));
+        when(reportMapper.findById(1L)).thenReturn(entity);
+        when(reportMapper.updateReviewData(eq(1L), anyString(), anyString())).thenReturn(1);
+        when(reportMapper.updateStatus(eq(1L), anyString())).thenReturn(1);
+
+        ReviewProgressVO updated = service.review(1L,
+                new ReportReviewCmd("APPROVE", null), REVIEWER);
+
+        assertThat(updated.stages().get(3).reviewStatus()).isEqualTo("已通过");
+        verify(reportMapper).updateStatus(1L, "PUBLISHED");
+    }
+
+    @Test
+    @DisplayName("AC-63 发起评审：历史报告补写四级评审进度并置为评审中")
+    void ac63_initiateInitializesProgress() {
+        ReportEntity entity = entity(5L);
+        entity.setReviewProgressJson(null);
+        when(reportMapper.findById(5L)).thenReturn(entity);
+        when(adjustmentWindowService.window()).thenThrow(
+                new ApiException(ErrorCode.NOT_FOUND, "尚未配置调整窗口"));
+        when(reportMapper.updateReviewData(eq(5L), anyString(), anyString())).thenReturn(1);
+        when(reportMapper.updateStatus(eq(5L), anyString())).thenReturn(1);
+
+        ReviewProgressVO progress = service.initiate(5L, REVIEWER);
+
+        assertThat(progress.stages()).hasSize(4);
+        assertThat(progress.stages().get(0).reportReviewStage()).isEqualTo("院内初审");
+        assertThat(progress.stages().get(0).reviewStatus()).isEqualTo("进行中");
+        assertThat(progress.stages().get(1).reviewStatus()).isEqualTo("待评审");
+        verify(reportMapper).updateStatus(5L, "REVIEWING");
+    }
+
+    @Test
+    @DisplayName("AC-63 发起评审：无报告编制/审阅权限显式 403")
+    void ac63_initiateRequiresPermission() {
+        UserContext.CurrentUser teacher = new UserContext.CurrentUser(
+                4002L, List.of("教师"), List.of("资源下载"), "全校");
+
+        assertThatThrownBy(() -> service.initiate(5L, teacher))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("AC-63 当前阶段无评审权限：显式 403")
+    void ac63_requiresStagePermission() {
+        ReportEntity entity = entity(1L);
+        when(reportMapper.findById(1L)).thenReturn(entity);
+        UserContext.CurrentUser teacher = new UserContext.CurrentUser(
+                4002L, List.of("教师"), List.of("资源下载"), "全校");
+
+        assertThatThrownBy(() -> service.review(1L,
+                new ReportReviewCmd("APPROVE", null), teacher))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.FORBIDDEN);
+    }
+
+    private static String progressJson(String stage1, String stage2, String stage3, String stage4)
+            throws Exception {
+        return new ObjectMapper().writeValueAsString(new ReviewProgressVO(0, null, false, List.of(
+                new ReviewProgressVO.ReviewStage("院内初审", stage1, null, null, null),
+                new ReviewProgressVO.ReviewStage("校领导审阅", stage2, null, null, null),
+                new ReviewProgressVO.ReviewStage("外部专家评审", stage3, null, null, null),
+                new ReviewProgressVO.ReviewStage("成果发布与归档", stage4, null, null, null))));
     }
 
     @Test

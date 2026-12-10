@@ -29,7 +29,7 @@ import java.util.UUID;
 
 /**
  * 用量配额守卫：Redis 计数用量；达 100% 暂停非核心任务（显式提示），核心任务不受影响；
- * 达预警阈值按所选通知方式提醒管理员（每月一次，经 audit-log 汇聚操作日志）。
+ * 达预警阈值经站内通知提醒管理员（每月一次，经 audit-log 汇聚操作日志）；邮件发送本期不实现。
  * Implements: spec.md#REQ-69、AC-71、INV-10、ASM-12；plan.md#1.2 UH-10；
  * plan.md#3.2 /api/v1/admin/models/{id}/quota；db-design.md#TABLE-10 model_quota。
  */
@@ -41,7 +41,7 @@ public class QuotaGuard {
     private static final String WARNED_KEY_PREFIX = "ai:quota:warned:";
     private static final String AUDIT_PATH = "/api/v1/admin/models";
     private static final String AUDIT_METHOD = "MODEL_QUOTA";
-    private static final Set<String> NOTIFY_METHODS = Set.of("IN_APP", "EMAIL");
+    private static final Set<String> NOTIFY_METHODS = Set.of("IN_APP");
     private static final BigDecimal DEFAULT_THRESHOLD_PCT = new BigDecimal("80");
 
     private final ModelQuotaMapper modelQuotaMapper;
@@ -97,6 +97,9 @@ public class QuotaGuard {
         }
         ModelQuota quota = loadQuota(modelId);
         if (quota != null) {
+            // 精确记账：每次实际调用后同步当月已用量，避免仅依赖月度 Job 导致页面长期显示 0。
+            quota.setUsedTokens(newUsed);
+            modelQuotaMapper.updateById(quota);
             warnIfThresholdReached(month, modelId, quota, newUsed);
         }
     }
@@ -142,7 +145,8 @@ public class QuotaGuard {
                 ? "" : command.notifyMethod().trim().toUpperCase(Locale.ROOT);
         if (!NOTIFY_METHODS.contains(notifyMethod)) {
             throw new ApiException(ErrorCode.PARAM_INVALID,
-                    "通知方式仅支持 IN_APP/EMAIL：" + command.notifyMethod());
+                    "通知方式仅支持 IN_APP（站内通知；邮件发送本期不实现）："
+                            + command.notifyMethod());
         }
         if (modelConfigMapper.selectById(modelId) == null) {
             throw new ApiException(ErrorCode.NOT_FOUND, "模型不存在：" + modelId);

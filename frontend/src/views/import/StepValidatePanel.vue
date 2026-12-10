@@ -1,13 +1,27 @@
 <template>
   <section data-testid="step-validate">
-    <h2>数据质量校验结果</h2>
-    <p class="muted">数据校验已完成并入正式库；下一步将自动触发岗位标准化与技能分析。</p>
+    <h3 class="text-[13px] font-semibold text-[#17344f]">数据质量校验结果</h3>
+    <p class="mt-1 text-[10px] text-[#8b9aa9]">数据校验已完成并入正式库；下一步将自动触发岗位标准化与技能分析。</p>
     <ImportResultPanel :task-id="taskId" />
-    <p v-if="exportError" class="error" data-testid="export-error">{{ exportError }}</p>
-    <div class="actions">
-      <button data-testid="export-abnormal" @click="exportAbnormal">导出异常记录</button>
-      <button class="primary" data-testid="to-analysis" @click="$emit('to-analysis')">
+    <p v-if="exportError" class="mt-2 text-[10px] text-[#a8382f]" data-testid="export-error">{{ exportError }}</p>
+    <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+      <button
+        class="flex h-8 items-center gap-1.5 rounded-md border border-[#cfdbe8] bg-white px-3 text-[11px] font-medium text-[#34516d] hover:bg-[#f7fafc]"
+        type="button"
+        data-testid="export-abnormal"
+        @click="exportAbnormal"
+      >
+        <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-export-linear" /></svg>
+        导出异常记录
+      </button>
+      <button
+        class="flex h-8 items-center gap-1.5 rounded-md bg-[#0d5596] px-3 text-[11px] font-medium text-white hover:bg-[#0a467d]"
+        type="button"
+        data-testid="to-analysis"
+        @click="$emit('to-analysis')"
+      >
         开始自动分析
+        <svg class="ic text-[13px]" aria-hidden="true"><use href="#i-alt-arrow-right-linear" /></svg>
       </button>
     </div>
   </section>
@@ -45,23 +59,3 @@ async function exportAbnormal(): Promise<void> {
 }
 </script>
 
-<style scoped>
-.muted {
-  color: #6b7280;
-}
-.error {
-  color: #dc2626;
-}
-.actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 16px;
-}
-.primary {
-  background: #1d4ed8;
-  color: #fff;
-  border: none;
-  border-radius: 4px;
-  padding: 8px 16px;
-}
-</style>

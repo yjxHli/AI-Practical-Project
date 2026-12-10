@@ -8,9 +8,14 @@ import { defineConfig, devices } from '@playwright/test'
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: false,
+  // 仅重试失败用例；首次失败必须保留在报告中，禁止把重试通过当成首次通过。
+  retries: Number(process.env.E2E_RETRIES ?? (process.env.CI ? 1 : 0)),
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  reporter: [['list']],
+  globalSetup: './e2e/support/global-setup.ts',
+  globalTeardown: './e2e/support/global-teardown.ts',
+  outputDir: process.env.E2E_OUTPUT_DIR ?? 'test-results',
+  reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
     trace: 'retain-on-failure',

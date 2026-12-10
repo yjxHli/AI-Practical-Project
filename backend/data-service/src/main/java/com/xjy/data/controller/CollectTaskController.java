@@ -4,6 +4,7 @@ import com.xjy.data.collect.CollectExecutor;
 import com.xjy.data.model.CollectExecutionVO;
 import com.xjy.data.model.CollectRunResult;
 import com.xjy.data.model.CollectTaskCommand;
+import com.xjy.data.model.CollectTaskStatsVO;
 import com.xjy.data.model.CollectTaskVO;
 import com.xjy.data.service.CollectTaskService;
 import com.xjy.web.Result;
@@ -39,6 +40,12 @@ public class CollectTaskController {
     @GetMapping
     public Result<List<CollectTaskVO>> list() {
         return Result.success(collectTaskService.list());
+    }
+
+    /** 采集统计概览：启用任务数/今日执行次数/手工补录记录数。Implements: spec.md#REQ-75、AC-93。 */
+    @GetMapping("/stats")
+    public Result<CollectTaskStatsVO> stats() {
+        return Result.success(collectTaskService.stats());
     }
 
     @PostMapping

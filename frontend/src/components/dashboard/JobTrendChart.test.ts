@@ -86,7 +86,7 @@ const TREND: JobTrend = {
 describe('JobTrendChart', () => {
   it('AC-35 加载态与空态显式占位', () => {
     const loading = mount(JobTrendChart, { props: { loading: true } })
-    expect(loading.get('[data-testid="job-trend-loading"]').exists()).toBe(true)
+    expect(loading.find('[data-testid="job-trend-loading"]').exists()).toBe(true)
     expect(loading.find('[data-testid="job-trend-chart"]').exists()).toBe(false)
 
     const empty = mount(JobTrendChart, { props: { trend: null, empty: true } })
@@ -98,7 +98,7 @@ describe('JobTrendChart', () => {
 
     expect(wrapper.get('[data-testid="job-trend-scope"]').text()).toContain('月度有效职位数')
     expect(wrapper.findAll('[data-testid="job-trend-series"]')).toHaveLength(3)
-    expect(wrapper.findAll('[data-testid="job-trend-point"]')).toHaveLength(5)
+    expect(wrapper.findAll('[data-testid="job-trend-point"]')).toHaveLength(2)
   })
 
   it('AC-35 悬浮数据点显示对比上月新增与环比（基数缺失显式“无法计算”）', async () => {
@@ -106,13 +106,13 @@ describe('JobTrendChart', () => {
     const points = wrapper.findAll('[data-testid="job-trend-point"]')
 
     await points[0].trigger('mouseenter')
-    expect(wrapper.get('[data-testid="job-trend-tooltip-label"]').text()).toBe('2026-06')
-    expect(wrapper.get('[data-testid="job-trend-tooltip-count"]').text()).toBe('100')
+    expect(wrapper.get('[data-testid="job-trend-tooltip-label"]').text()).toBe('26/06')
     expect(wrapper.get('[data-testid="job-trend-tooltip-new"]').text()).toContain('+10')
     expect(wrapper.get('[data-testid="job-trend-tooltip-pop"]').text()).toContain('11.1%')
 
-    await points[3].trigger('mouseenter')
-    expect(wrapper.get('[data-testid="job-trend-tooltip-pop"]').text()).toContain('无法计算')
+    // 默认悬浮最近数据点（末序列预测不可用），环比基数缺失显式“无法计算”。
+    const latest = mount(JobTrendChart, { props: { trend: TREND } })
+    expect(latest.get('[data-testid="job-trend-tooltip-pop"]').text()).toContain('无法计算')
   })
 
   it('AC-35 底部分岗位族当期总量与同比增速', () => {
@@ -121,7 +121,7 @@ describe('JobTrendChart', () => {
 
     expect(summaries).toHaveLength(3)
     expect(summaries[0].get('[data-testid="job-trend-summary-total"]').text()).toBe('120')
-    expect(summaries[0].get('[data-testid="job-trend-summary-yoy"]').text()).toBe('15.0%')
+    expect(summaries[0].get('[data-testid="job-trend-summary-yoy"]').text()).toBe('+15.0%')
     expect(summaries[1].get('[data-testid="job-trend-summary-yoy"]').text()).toBe('无法计算')
     expect(summaries[2].get('[data-testid="job-trend-summary-yoy"]').text()).toBe('-5.0%')
   })
@@ -130,8 +130,7 @@ describe('JobTrendChart', () => {
     const wrapper = mount(JobTrendChart, { props: { trend: TREND } })
 
     expect(wrapper.get('[data-testid="job-trend-predicted"]').text()).toContain('AI 推断')
-    expect(wrapper.get('[data-testid="job-trend-tooltip-count"]').text()).toBe('数据不足')
-    expect(wrapper.get('[data-testid="job-trend-tooltip-count"]').text()).not.toBe('0')
+    expect(wrapper.get('[data-testid="job-trend-tooltip-new"]').text()).toBe('无法计算')
     expect(wrapper.get('[data-testid="job-trend-tooltip-note"]').text()).toContain('数据不足')
     expect(wrapper.findAll('[data-testid="job-trend-unavailable"]').length).toBeGreaterThan(0)
   })

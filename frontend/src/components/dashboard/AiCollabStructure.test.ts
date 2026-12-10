@@ -20,7 +20,7 @@ const DATA: AiCollabCard = {
 describe('AiCollabStructure', () => {
   it('加载态与空态显式占位', () => {
     const loading = mount(AiCollabStructure, { props: { loading: true } })
-    expect(loading.get('[data-testid="ai-collab-loading"]').exists()).toBe(true)
+    expect(loading.find('[data-testid="ai-collab-loading"]').exists()).toBe(true)
 
     const empty = mount(AiCollabStructure, { props: { data: null, empty: true } })
     expect(empty.get('[data-testid="ai-collab-empty"]').text()).toContain('暂无数据')
@@ -30,12 +30,11 @@ describe('AiCollabStructure', () => {
     const wrapper = mount(AiCollabStructure, { props: { data: DATA } })
 
     expect(wrapper.get('[data-testid="ai-collab-structure-total"]').text()).toBe('34.7%')
-    expect(wrapper.get('[data-testid="ai-collab-structure-yoy"]').text()).toContain('+6.2 PP')
+    expect(wrapper.get('[data-testid="ai-collab-structure-yoy"]').text()).toContain('+6.2 个百分点')
     expect(wrapper.findAll('[data-testid="ai-collab-segment"]')).toHaveLength(2)
     const ratios = wrapper.findAll('[data-testid="ai-collab-subtype-ratio"]').map((item) => item.text())
     expect(ratios).toEqual(['20.0%', '14.7%'])
     expect(wrapper.text()).toContain('AI 应用开发')
-    expect(wrapper.text()).toContain('去重职位数')
   })
 
   it('总占比不可计算时不绘制扇区，显式展示无法计算', () => {

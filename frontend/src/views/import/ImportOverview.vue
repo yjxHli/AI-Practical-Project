@@ -104,28 +104,17 @@
             <h3 class="text-[13px] font-semibold text-[#17344f]">导入规范</h3>
           </div>
           <div class="mt-3 space-y-2.5">
-            <div class="flex items-start gap-2">
-              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded bg-[#eef5fb] text-[8px] font-semibold text-[#316b92]">01</span>
-              <div><div class="text-[9.5px] font-medium text-[#37536a]">文件格式与编码</div><p class="mt-0.5 text-[8.5px] leading-4 text-[#7c8e9e]">{{ spec.supportedFormats.join('、') }}；{{ spec.formatNote }}</p></div>
-            </div>
-            <div class="flex items-start gap-2">
-              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded bg-[#eef5fb] text-[8px] font-semibold text-[#316b92]">02</span>
-              <div><div class="text-[9.5px] font-medium text-[#37536a]">必填字段</div><p class="mt-0.5 text-[8.5px] leading-4 text-[#7c8e9e]">{{ spec.requiredFields.join('、') }}</p></div>
-            </div>
-            <div class="flex items-start gap-2">
-              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded bg-[#eef5fb] text-[8px] font-semibold text-[#316b92]">03</span>
-              <div><div class="text-[9.5px] font-medium text-[#37536a]">行业分类</div><p class="mt-0.5 text-[8.5px] leading-4 text-[#7c8e9e]">{{ spec.industryRule }}</p></div>
-            </div>
-            <div class="flex items-start gap-2">
-              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded bg-[#eef5fb] text-[8px] font-semibold text-[#316b92]">04</span>
-              <div><div class="text-[9.5px] font-medium text-[#37536a]">技能字段建议</div><p class="mt-0.5 text-[8.5px] leading-4 text-[#7c8e9e]">{{ spec.skillRule }}</p></div>
-            </div>
-            <div class="flex items-start gap-2">
-              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded bg-[#eef5fb] text-[8px] font-semibold text-[#316b92]">05</span>
-              <div><div class="text-[9.5px] font-medium text-[#37536a]">数据合规</div><p class="mt-0.5 text-[8.5px] leading-4 text-[#7c8e9e]">{{ spec.compliance }}</p></div>
+            <div
+              v-for="(rule, index) in specRules"
+              :key="rule.no"
+              v-show="index < PREVIEW_RULE_COUNT"
+              class="flex items-start gap-2"
+            >
+              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded bg-[#eef5fb] text-[8px] font-semibold text-[#316b92]">{{ rule.no }}</span>
+              <div><div class="text-[9.5px] font-medium text-[#37536a]">{{ rule.title }}</div><p class="mt-0.5 text-[8.5px] leading-4 text-[#7c8e9e]">{{ rule.text }}</p></div>
             </div>
           </div>
-          <button class="mt-3 flex h-7 w-full items-center justify-center gap-1.5 rounded border border-[#cfdeea] bg-[#f9fbfd] text-[9px] text-[#346684] hover:bg-[#f2f8fc]" type="button" data-testid="show-field-recognition" @click="onShowRecognition">
+          <button class="mt-3 flex h-7 w-full items-center justify-center gap-1.5 rounded border border-[#cfdeea] bg-[#f9fbfd] text-[9px] text-[#346684] hover:bg-[#f2f8fc]" type="button" data-testid="show-field-recognition" @click="mappingOpen = true">
             查看字段映射说明
           </button>
           <p v-if="specError" class="mt-2 text-[10px] text-[#b91c1c]" data-testid="spec-error">{{ specError }}</p>
@@ -149,13 +138,54 @@
               </div>
             </div>
           </div>
-          <ul class="mt-2 list-disc space-y-1 pl-4 text-[9px] leading-4 text-[#96661e]">
+          <ul v-if="recognition.highRiskFields.length > 0" class="mt-2 list-disc space-y-1 pl-4 text-[9px] leading-4 text-[#96661e]">
             <li v-for="(item, index) in recognition.highRiskFields" :key="item.fieldName" :data-testid="`high-risk-${index}`">
               {{ item.fieldName }}（{{ item.recognitionRate }}%）：{{ item.advice }}
             </li>
           </ul>
+          <p class="mt-2 text-[8px] leading-4 text-[#93a1ae]">识别结果基于行业词典与语义模型，高风险字段会提示人工确认。</p>
         </article>
+        <p v-else-if="recognitionError" class="rounded-md border border-[#efc7c3] bg-[#fdf4f3] px-3 py-2 text-[9px] text-[#a8382f]" data-testid="recognition-error">
+          字段识别率加载失败：{{ recognitionError }}
+        </p>
       </aside>
+    </div>
+
+    <div v-show="mappingOpen" class="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-[#0b2238]/40 p-6" data-testid="field-mapping-modal">
+      <div class="w-full max-w-[640px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-start justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <div>
+            <h3 class="text-[14px] font-semibold text-[#17344f]">字段映射说明</h3>
+            <p class="mt-0.5 text-[10px] text-[#8a99a7]">导入文件的字段识别规则与系统字段字典，映射确认后进入校验与分析</p>
+          </div>
+          <button class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]" type="button" data-testid="field-mapping-close" @click="mappingOpen = false">
+            <svg class="ic text-[19px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <div class="content-scroll max-h-[66vh] overflow-y-auto px-5 py-4">
+          <div class="space-y-2.5" data-testid="field-mapping-rules">
+            <div v-for="rule in specRules" :key="`modal-${rule.no}`" class="flex items-start gap-2">
+              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded bg-[#eef5fb] text-[8px] font-semibold text-[#316b92]">{{ rule.no }}</span>
+              <div>
+                <div class="text-[10px] font-medium text-[#37536a]">{{ rule.title }}</div>
+                <p class="mt-0.5 text-[9px] leading-4 text-[#7c8e9e]">{{ rule.text }}</p>
+              </div>
+            </div>
+          </div>
+          <div v-if="spec && spec.fieldDictionary.length > 0" class="mt-4 border-t border-[#edf2f6] pt-3">
+            <div class="text-[10px] font-semibold text-[#36566e]">字段字典（{{ spec.fieldDictionary.length }} 项）</div>
+            <div class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5">
+              <div v-for="field in spec.fieldDictionary" :key="field.field" class="flex items-center justify-between gap-2 border-b border-dashed border-[#eef3f7] pb-1 text-[9px]">
+                <span class="text-[#4a6478]">{{ field.label }}</span>
+                <span class="font-mono text-[8px] text-[#93a1ae]">{{ field.field }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 border-t border-[#eef3f8] px-5 py-3">
+          <button class="h-8 rounded border border-[#d3dfe9] px-4 text-[10px] text-[#5e7284] hover:bg-[#f7fafc]" type="button" data-testid="field-mapping-ok" @click="mappingOpen = false">关闭</button>
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -189,6 +219,25 @@ const spec = ref<ImportSpec | null>(null)
 const recognition = ref<FieldRecognition | null>(null)
 const errorMessage = ref('')
 const specError = ref('')
+const recognitionError = ref('')
+/** 导入规范卡片默认展示 3 条，完整内容在「字段映射说明」弹窗中查看。 */
+const PREVIEW_RULE_COUNT = 3
+const mappingOpen = ref(false)
+
+/** 原型五条规范拆为可复用条目：卡片展示前 3 条，弹窗展示全部。 */
+const specRules = computed(() => {
+  const data = spec.value
+  if (!data) {
+    return []
+  }
+  return [
+    { no: '01', title: '文件格式与编码', text: `${data.supportedFormats.join('、')}；${data.formatNote}` },
+    { no: '02', title: '必填字段', text: data.requiredFields.join('、') },
+    { no: '03', title: '行业分类', text: data.industryRule },
+    { no: '04', title: '技能字段建议', text: data.skillRule },
+    { no: '05', title: '数据合规', text: data.compliance }
+  ]
+})
 
 const weekTotal = computed(() =>
   (overview.value?.weekCompletedCount ?? 0)
@@ -218,6 +267,7 @@ onMounted(load)
 async function load(): Promise<void> {
   errorMessage.value = ''
   specError.value = ''
+  recognitionError.value = ''
   try {
     const [overviewData, specData] = await Promise.all([fetchImportOverview(), fetchImportSpec()])
     overview.value = overviewData
@@ -225,17 +275,11 @@ async function load(): Promise<void> {
   } catch (error) {
     errorMessage.value = messageOf(error)
   }
-}
-
-async function onShowRecognition(): Promise<void> {
-  if (recognition.value) {
-    return
-  }
-  specError.value = ''
+  // 字段识别率随页面加载（真实接口：/imports/field-recognition），始终展示在右下角。
   try {
     recognition.value = await fetchFieldRecognition()
   } catch (error) {
-    specError.value = messageOf(error)
+    recognitionError.value = messageOf(error)
   }
 }
 

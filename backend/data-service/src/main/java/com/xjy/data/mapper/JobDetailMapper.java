@@ -1,6 +1,7 @@
 package com.xjy.data.mapper;
 
 import com.xjy.data.model.JobNameDemandCount;
+import com.xjy.data.model.JobNameFamilyCount;
 import com.xjy.data.model.JobNameSkillCount;
 import com.xjy.data.stats.StatsCriteria;
 import java.util.List;
@@ -26,9 +27,16 @@ public interface JobDetailMapper {
                                                  @Param("offset") int offset,
                                                  @Param("limit") int limit);
 
+    /** 筛选范围内全部岗位需求量（用于紧缺指数分位计算，不分页）。 */
+    List<JobNameDemandCount> listAllJobDemandCounts(@Param("criteria") StatsCriteria criteria);
+
     /** 指定岗位名称的上期需求量（同比基数）。 */
     List<JobNameDemandCount> listJobDemandCountsByNames(
         @Param("criteria") StatsCriteria criteria, @Param("jobNames") List<String> jobNames);
+
+    /** 指定岗位名称的岗位族分布（服务层取占比最高者作为展示岗位族）。 */
+    List<JobNameFamilyCount> listJobFamilies(@Param("criteria") StatsCriteria criteria,
+                                             @Param("jobNames") List<String> jobNames);
 
     /** 指定岗位名称的核心技能标签计数（服务层按岗位取 Top N）。 */
     List<JobNameSkillCount> listCoreSkills(@Param("criteria") StatsCriteria criteria,

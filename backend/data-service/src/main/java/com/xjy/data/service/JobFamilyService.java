@@ -17,7 +17,7 @@ import java.util.Set;
 public class JobFamilyService {
 
     private static final Set<String> JOB_FAMILIES =
-            Set.of("SOFTWARE_RD", "DATA_AI", "TEST_OPS");
+            Set.of("SOFTWARE_RD", "DATA_AI", "TEST_OPS", "PRODUCT_DESIGN");
 
     private final JobRecordMapper jobRecordMapper;
 
@@ -35,7 +35,7 @@ public class JobFamilyService {
         String normalized = jobFamily.trim().toUpperCase(Locale.ROOT);
         if (!JOB_FAMILIES.contains(normalized)) {
             throw new ApiException(ErrorCode.PARAM_INVALID,
-                    "岗位族非法（仅 SOFTWARE_RD/DATA_AI/TEST_OPS）：" + jobFamily);
+                    "岗位族非法（仅 SOFTWARE_RD/DATA_AI/TEST_OPS/PRODUCT_DESIGN）：" + jobFamily);
         }
         if (jobRecordMapper.findQualityRow(id) == null) {
             throw new ApiException(ErrorCode.NOT_FOUND, "岗位记录不存在: " + id);

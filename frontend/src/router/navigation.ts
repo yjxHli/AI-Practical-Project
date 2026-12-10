@@ -21,7 +21,10 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/courses', title: '课程与技能点', group: '专业建设' },
   { path: '/import', title: '数据导入与分析', group: '数据与成果' },
   { path: '/data-quality', title: '数据质量管理', group: '数据与成果' },
+  { path: '/collect', title: '数据采集与补录', group: '数据与成果' },
   { path: '/reports', title: '报告与成果', group: '数据与成果' },
+  { path: '/params', title: '参数配置', group: '系统' },
+  { path: '/review', title: '关键操作复核', group: '系统' },
   { path: '/admin', title: '系统管理', group: '系统' }
 ]
 

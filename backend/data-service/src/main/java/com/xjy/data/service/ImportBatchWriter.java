@@ -24,6 +24,7 @@ public class ImportBatchWriter {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void append(long taskId, List<ImportTempRecordEntity> records) {
+        records.forEach(record -> record.setTaskId(taskId));
         importTaskMapper.insertTempRecords(records);
         importTaskMapper.incrementTotalRecords(taskId, records.size());
     }

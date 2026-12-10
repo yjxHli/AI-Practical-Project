@@ -65,7 +65,7 @@ class TaggingResultConsumerTest {
         }).when(taggingResultMapper).insertJobTag(any(JobTagEntity.class));
         consumer = new TaggingResultConsumer(objectMapper, taggingResultMapper, importTaskMapper,
                 new com.xjy.data.service.StandardTagMatcher(), messagePublisher, idempotentGuard,
-                CLOCK);
+                mock(com.xjy.data.stats.DashboardCache.class), CLOCK);
     }
 
     @Test
@@ -104,6 +104,22 @@ class TaggingResultConsumerTest {
                 eq("AI"));
         verify(taggingResultMapper).updateSoftDigitalCloudFlag(10L, 1);
         verify(importTaskMapper).markTaggingCompleted(TASK_CODE, NOW);
+    }
+
+    @Test
+    @DisplayName("REQ-11 四类岗位族：PRODUCT_DESIGN 打标回执可正常落位")
+    void productDesignFamilyAccepted() {
+        when(taggingResultMapper.findJob(103L))
+                .thenReturn(new TaggingResultMapper.JobRow(103L, 1L, null, "PENDING", false));
+
+        TaggingResultConsumer.TaggingMetrics metrics = consumer.apply(message(
+                TaggingResultConsumer.STATUS_COMPLETED,
+                List.of(record(103L, List.of(), List.of(), List.of(),
+                        0, null, "PRODUCT_DESIGN", "80%")),
+                null, null));
+
+        assertThat(metrics.recognizedJobFamilyCount()).isEqualTo(1);
+        verify(taggingResultMapper).markCompleted(103L, "PRODUCT_DESIGN", 0, null);
     }
 
     @Test
@@ -279,7 +295,7 @@ class TaggingResultConsumerTest {
             String status, List<TaggingResultConsumer.RecordResult> records,
             List<TaggingResultConsumer.CompanyResult> companies, String errorMessage) {
         return new TaggingResultConsumer.TaggingResultMessage(TASK_CODE, status, records,
-                companies, errorMessage);
+                companies, errorMessage, null);
     }
 
     private TaggingResultConsumer.RecordResult record(long recordId, List<String> skills,

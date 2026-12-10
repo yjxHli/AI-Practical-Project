@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.xjy.data.mapper.JobDetailMapper;
 import com.xjy.data.mapper.SkillRankingMapper;
 import com.xjy.data.mapper.StatsMapper;
+import com.xjy.data.mapper.TalentSupplyMapper;
 import com.xjy.data.model.AiCollabVO;
 import com.xjy.data.model.AnalysisKpiVO;
 import com.xjy.data.model.EnterpriseCoverageVO;
@@ -41,6 +42,7 @@ class AnalysisKpiServiceTest {
   private JobDetailMapper jobDetailMapper;
   private StatsMapper statsMapper;
   private ShortageService shortageService;
+  private TalentSupplyMapper talentSupplyMapper;
   private AnalysisKpiService analysisKpiService;
 
   @BeforeEach
@@ -53,9 +55,12 @@ class AnalysisKpiServiceTest {
     jobDetailMapper = mock(JobDetailMapper.class);
     statsMapper = mock(StatsMapper.class);
     shortageService = mock(ShortageService.class);
+    talentSupplyMapper = mock(TalentSupplyMapper.class);
+    when(talentSupplyMapper.sumSupply(any(), any())).thenReturn(0L);
     analysisKpiService = new AnalysisKpiService(
         dashboardService, aiCollabService, enterpriseCoverageService,
-        skillRankingMapper, skillHeatCalculator, jobDetailMapper, statsMapper, shortageService);
+        skillRankingMapper, skillHeatCalculator, jobDetailMapper, statsMapper, shortageService,
+        talentSupplyMapper);
   }
 
   @Test

@@ -3,6 +3,10 @@ package com.xjy.data.config;
 import com.xxl.job.core.executor.impl.XxlJobSpringExecutor;
 import com.xxl.job.core.handler.annotation.XxlJob;
 import com.xjy.data.collect.CollectExecutor;
+import com.xjy.data.job.ReconcileJob;
+import com.xjy.data.service.LargeImportBatchService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,10 +19,18 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class XxlJobConfig {
 
-    private final CollectExecutor collectExecutor;
+    private static final Logger log = LoggerFactory.getLogger(XxlJobConfig.class);
 
-    public XxlJobConfig(CollectExecutor collectExecutor) {
+    private final CollectExecutor collectExecutor;
+    private final LargeImportBatchService largeImportBatchService;
+    private final ReconcileJob reconcileJob;
+
+    public XxlJobConfig(CollectExecutor collectExecutor,
+                        LargeImportBatchService largeImportBatchService,
+                        ReconcileJob reconcileJob) {
         this.collectExecutor = collectExecutor;
+        this.largeImportBatchService = largeImportBatchService;
+        this.reconcileJob = reconcileJob;
     }
 
     @Bean
@@ -41,17 +53,23 @@ public class XxlJobConfig {
     }
 
     /**
-     * 占位：打标失败重试扫描（失败任务重新投递 MQ）。
+     * 打标对账快线：每 10 分钟扫描超时仍停留在“分析中”的任务，释放幂等键后重新投递打标任务。
      */
     @XxlJob("taggingRetryScanJob")
     public void taggingRetryScanJob() {
+        int redispatched = reconcileJob.reconcileStaleTaggingTasks();
+        if (redispatched > 0) {
+            log.warn("打标对账扫描完成，重新投递任务数={}", redispatched);
+        }
     }
 
     /**
-     * 占位：大文件分批处理编排与最终一致对账。
+     * 大文件分批处理编排：>50MB 文件在后台流式分批写入临时表，断点续跑。
+     * Implements: spec.md#NFR-09、AC-87。
      */
     @XxlJob("largeFileOrchestrationJob")
     public void largeFileOrchestrationJob() {
+        largeImportBatchService.processPending();
     }
 
     /**

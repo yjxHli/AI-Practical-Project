@@ -1,98 +1,123 @@
 <template>
-  <div class="chunk-uploader">
+  <div>
     <div
-      class="dropzone"
+      class="rounded-md border-2 border-dashed border-[#bcd3e4] bg-[#f8fbfe] px-6 py-10 text-center"
       data-testid="upload-dropzone"
       @dragover.prevent
       @drop.prevent="onDrop"
     >
-      <span class="dropzone-icon">⇪</span>
-      <p class="dropzone-title">拖拽文件到此处，或选择本地文件</p>
-      <p class="dropzone-hint">支持 XLSX、CSV、JSON 格式，单个文件不超过 3GB</p>
-      <label class="file-btn" :class="{ 'file-btn--disabled': uploading }">
-        选择文件
-        <input
-          type="file"
-          class="file-input"
-          accept=".xlsx,.csv,.json"
-          data-testid="file-input"
-          :disabled="uploading"
-          @change="onSelect"
-        />
-      </label>
+      <div class="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#e6f2fc]">
+        <svg class="ic text-[30px] text-[#1d6b9f]" aria-hidden="true"><use href="#i-cloud-upload-bold-duotone" /></svg>
+      </div>
+      <h4 class="mt-3 text-[14px] font-semibold text-[#25475f]">拖拽文件到此处，或选择本地文件</h4>
+      <p class="mt-1.5 text-[10px] text-[#7d8f9f]">支持 XLSX、CSV、JSON 格式，单个文件不超过 3GB</p>
+      <div class="mt-4 flex items-center justify-center gap-2">
+        <label
+          class="flex h-8 cursor-pointer items-center gap-1.5 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white hover:bg-[#0b4a7a]"
+          :class="{ 'cursor-not-allowed opacity-60': uploading }"
+        >
+          <svg class="ic text-[14px]" aria-hidden="true"><use href="#i-folder-open-linear" /></svg>
+          选择文件
+          <input
+            type="file"
+            class="hidden"
+            accept=".xlsx,.csv,.json"
+            data-testid="file-input"
+            :disabled="uploading"
+            @change="onSelect"
+          />
+        </label>
+      </div>
     </div>
 
-    <div v-if="selectedFile" class="file-card" data-testid="file-card">
-      <strong data-testid="file-card-name">{{ selectedFile.name }}</strong>
-      <span data-testid="file-card-size">{{ sizeText }}</span>
-      <span class="file-status" data-testid="file-card-status">{{ statusText }}</span>
+    <div
+      v-if="selectedFile"
+      class="mx-auto mt-4 flex max-w-[460px] items-center justify-between rounded border border-[#cfe2ef] bg-white px-3 py-2"
+      data-testid="file-card"
+    >
+      <div class="flex items-center gap-2">
+        <svg class="ic text-[18px] text-[#218467]" aria-hidden="true"><use href="#i-file-check-bold-duotone" /></svg>
+        <div class="text-left">
+          <div class="text-[10px] font-medium text-[#36566e]" data-testid="file-card-name">{{ selectedFile.name }}</div>
+          <div class="text-[8px] text-[#8d9ba9]" data-testid="file-card-size">{{ sizeText }}</div>
+        </div>
+      </div>
+      <span class="rounded-sm bg-[#eaf7f1] px-2 py-0.5 text-[8px] text-[#177f59]" data-testid="file-card-status">{{ statusText }}</span>
     </div>
 
-    <p v-if="previewing" class="parse-hint" data-testid="file-parse-pending">正在解析文件…</p>
-    <p v-else-if="preview?.kind === 'parsed'" class="parse-hint" data-testid="file-parse-info">
+    <p v-if="previewing" class="mt-2 text-[10px] text-[#7d8f9f]" data-testid="file-parse-pending">正在解析文件…</p>
+    <p v-else-if="preview?.kind === 'parsed'" class="mt-2 text-[10px] text-[#7d8f9f]" data-testid="file-parse-info">
       已识别 {{ preview.rowCount }} 行 · {{ preview.columnCount }} 列；
-      <span v-if="preview.missingRequiredFields.length > 0" class="parse-warning">
+      <span v-if="preview.missingRequiredFields.length > 0" class="text-[#b07b2a]">
         缺少必填字段：{{ preview.missingRequiredFields.join('、') }}
       </span>
       <span v-else>必填字段齐全</span>
     </p>
     <p
       v-else-if="preview?.kind === 'skipped'"
-      class="parse-warning"
+      class="mt-2 text-[10px] text-[#b07b2a]"
       data-testid="file-parse-limit"
     >
       文件较大（{{ sizeText }}）：前端仅执行体积校验与分批提示，解析由后台处理{{
         preview.batch ? '；将按 500MB 分批处理' : ''
       }}
     </p>
-    <p v-else-if="preview?.kind === 'failed'" class="error" data-testid="file-parse-error">
+    <p v-else-if="preview?.kind === 'failed'" class="mt-2 text-[10px] text-[#a8382f]" data-testid="file-parse-error">
       {{ preview.reason }}
     </p>
 
-    <p v-if="store.totalChunks > 0" data-testid="upload-progress">
+    <p v-if="store.totalChunks > 0" class="mt-2 text-[10px] text-[#7d8f9f]" data-testid="upload-progress">
       上传进度：{{ store.progress }}%（{{ store.uploadedSeqs.length }}/{{ store.totalChunks }} 分片）
     </p>
-    <p v-if="store.errorMessage" class="error" data-testid="upload-error">{{ store.errorMessage }}</p>
-    <p v-if="store.task" data-testid="task-code">
+    <p v-if="store.errorMessage" class="mt-2 text-[10px] text-[#a8382f]" data-testid="upload-error">{{ store.errorMessage }}</p>
+    <p v-if="store.task" class="mt-2 text-[10px] text-[#7d8f9f]" data-testid="task-code">
       已生成导入任务：{{ store.task.taskCode }}，共 {{ store.task.totalRecords }} 条记录，状态
       {{ store.task.status }}
     </p>
-    <button v-if="store.phase === 'interrupted'" data-testid="resume-upload" @click="onResume">
+    <button
+      v-if="store.phase === 'interrupted'"
+      class="mt-2 h-8 rounded border border-[#cfdce7] bg-white px-4 text-[10px] text-[#3d617b] hover:bg-[#f7fafc]"
+      data-testid="resume-upload"
+      type="button"
+      @click="onResume"
+    >
       继续上传
     </button>
 
-    <div class="features">
-      <div class="feature">
-        <span class="feature-icon">◎</span>
-        <div>
-          <strong>智能识别</strong>
-          <p>自动识别字段类型与映射关系</p>
+    <div class="mt-3 grid grid-cols-3 gap-2.5 max-[900px]:grid-cols-1">
+      <div class="rounded-sm border border-[#e3ecf3] bg-white p-3">
+        <div class="flex items-center gap-1.5 text-[9px] font-medium text-[#415c72]">
+          <svg class="ic text-[13px] text-[#2d78a6]" aria-hidden="true"><use href="#i-file-text-linear" /></svg>
+          智能识别
         </div>
+        <p class="mt-1 text-[8.5px] leading-4 text-[#8192a1]">自动识别字段类型与映射关系。</p>
       </div>
-      <div class="feature">
-        <span class="feature-icon">✓</span>
-        <div>
-          <strong>自动校验</strong>
-          <p>上传即校验必填字段与重复数据</p>
+      <div class="rounded-sm border border-[#e3ecf3] bg-white p-3">
+        <div class="flex items-center gap-1.5 text-[9px] font-medium text-[#415c72]">
+          <svg class="ic text-[13px] text-[#2d78a6]" aria-hidden="true"><use href="#i-shield-check-linear" /></svg>
+          隐私处理
         </div>
+        <p class="mt-1 text-[8.5px] leading-4 text-[#8192a1]">联系方式脱敏存储，原文保留可追溯。</p>
       </div>
-      <div class="feature">
-        <span class="feature-icon">↗</span>
-        <div>
-          <strong>极速分析</strong>
-          <p>一键分析技能标签与岗位画像</p>
+      <div class="rounded-sm border border-[#e3ecf3] bg-white p-3">
+        <div class="flex items-center gap-1.5 text-[9px] font-medium text-[#415c72]">
+          <svg class="ic text-[13px] text-[#2d78a6]" aria-hidden="true"><use href="#i-document-text-linear" /></svg>
+          覆盖范围
         </div>
+        <p class="mt-1 text-[8.5px] leading-4 text-[#8192a1]">支持 XLSX / CSV / JSON，单文件不超过 3GB。</p>
       </div>
     </div>
 
-    <div class="actions">
+    <div class="mt-4 flex justify-end">
       <button
-        class="primary"
+        class="flex h-8 items-center gap-1.5 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white hover:bg-[#0b4a7a] disabled:opacity-60"
         data-testid="to-mapping"
+        type="button"
         :disabled="nextDisabled"
         @click="onNext"
       >
         下一步：字段映射
+        <svg class="ic text-[13px]" aria-hidden="true"><use href="#i-alt-arrow-right-linear" /></svg>
       </button>
     </div>
   </div>
@@ -216,145 +241,3 @@ async function onResume(): Promise<void> {
 }
 </script>
 
-<style scoped>
-.dropzone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 36px 16px;
-  border: 1px dashed #b9cdf3;
-  border-radius: 10px;
-  background: #f8fbff;
-}
-
-.dropzone-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 4px;
-  border-radius: 50%;
-  background: #e8f0ff;
-  color: var(--color-accent, #2f6bff);
-  font-size: 20px;
-}
-
-.dropzone-title {
-  font-size: 15px;
-  margin: 0;
-  color: var(--color-text, #1f2a3d);
-}
-
-.dropzone-hint {
-  color: var(--color-text-muted, #7b8798);
-  margin: 0;
-  font-size: 12px;
-}
-
-.file-btn {
-  display: inline-block;
-  margin-top: 8px;
-  padding: 7px 16px;
-  border-radius: 6px;
-  background: var(--color-accent, #2f6bff);
-  color: #ffffff;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.file-btn--disabled {
-  background: #c7d4e9;
-  cursor: not-allowed;
-}
-
-.file-input {
-  display: none;
-}
-
-.file-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--color-border, #e6eaf2);
-  border-radius: 8px;
-}
-
-.file-status {
-  margin-left: auto;
-  color: var(--color-success, #22a06b);
-}
-
-.error {
-  color: var(--color-danger, #d14343);
-}
-
-.parse-hint {
-  margin: 8px 0 0;
-  color: var(--color-text-muted, #7b8798);
-  font-size: 12px;
-}
-
-.parse-warning {
-  color: var(--color-warning, #d98b1f);
-}
-
-.features {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--color-border, #e6eaf2);
-}
-
-.feature {
-  display: flex;
-  gap: 8px;
-  color: var(--color-text-muted, #7b8798);
-  font-size: 12px;
-}
-
-.feature strong {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--color-text, #1f2a3d);
-  font-size: 13px;
-}
-
-.feature p {
-  margin: 0;
-  line-height: 1.5;
-}
-
-.feature-icon {
-  color: var(--color-accent, #2f6bff);
-}
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
-}
-
-.primary {
-  background: var(--color-accent, #2f6bff);
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  padding: 8px 16px;
-}
-
-.primary:disabled {
-  background: #c7d4e9;
-}
-
-@media (max-width: 900px) {
-  .features {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>

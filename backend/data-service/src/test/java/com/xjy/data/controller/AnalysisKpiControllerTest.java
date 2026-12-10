@@ -76,6 +76,7 @@ class AnalysisKpiControllerTest {
         new AnalysisKpiVO.JobCategoryKpi(86L, 7L, false),
         new AnalysisKpiVO.RecruitCycleKpi(18.5),
         new AnalysisKpiVO.CourseCoverageKpi(42.5, 51L, 120L, null, false),
+        new AnalysisKpiVO.SupplyDemandKpi(true, 2.4, 1200L, 500L, "岗位需求 : 人才供给（演示数据）"),
         1200L,
         "有效样本=去重后岗位数，时间归属=招聘需求发布时间"));
 
@@ -141,6 +142,7 @@ class AnalysisKpiControllerTest {
         new AnalysisKpiVO.JobCategoryKpi(0L, 0L, false),
         new AnalysisKpiVO.RecruitCycleKpi(null),
         new AnalysisKpiVO.CourseCoverageKpi(null, 0L, 0L, "无已打标岗位", false),
+        new AnalysisKpiVO.SupplyDemandKpi(false, null, 0L, 0L, "暂无人才供给演示数据"),
         0L,
         "有效样本=去重后岗位数，时间归属=招聘需求发布时间"));
 

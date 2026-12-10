@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "scripts": {
     "e2e": "playwright test",
-    "e2e:install": "playwright install chromium"
+    "e2e:install": "playwright install chromium",
+    "ci:web": "npm --prefix frontend run typecheck && npm --prefix frontend run lint && npm --prefix frontend test",
+    "ci:local": "powershell -ExecutionPolicy Bypass -File scripts/ci-local.ps1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"

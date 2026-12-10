@@ -103,8 +103,12 @@ const TaskListStub = defineComponent({
     return () => h('div', [
       h('button', {
         'data-testid': 'stub-view-result',
-        onClick: () => emit('view-result', 42)
+        onClick: () => emit('view-result', 42, 'IMP-42')
       }, '查看结果'),
+      h('button', {
+        'data-testid': 'stub-view-result-analyzing',
+        onClick: () => emit('view-result', 44, 'IMP-44')
+      }, '查看分析进度'),
       h('button', {
         'data-testid': 'stub-resume-mapping',
         onClick: () => emit('resume-mapping', 43)
@@ -162,14 +166,17 @@ describe('ImportView 五步流程', () => {
     expect(wrapper.get('[data-testid="stub-result"]').text()).toBe('结果 7')
   })
 
-  it('任务列表可直接查看历史导入结果，或继续确认待处理任务映射', async () => {
+  it('任务列表查看结果统一进入分析详情，切换任务会刷新对应任务', async () => {
     const wrapper = mountView()
 
     await wrapper.get('[data-testid="stub-view-result"]').trigger('click')
-    expect(wrapper.find('[data-testid="step-complete"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="stub-result"]').text()).toBe('结果 42')
+    expect(wrapper.find('[data-testid="step-analysis"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="stub-analysis-task"]').text()).toBe('42')
 
-    await wrapper.get('[data-testid="restart-import"]').trigger('click')
+    await wrapper.get('[data-testid="stub-view-result-analyzing"]').trigger('click')
+    expect(wrapper.find('[data-testid="step-analysis"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="stub-analysis-task"]').text()).toBe('44')
+
     await wrapper.get('[data-testid="stub-resume-mapping"]').trigger('click')
     expect(wrapper.find('[data-testid="step-mapping"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="stub-mapping-task"]').text()).toBe('43')

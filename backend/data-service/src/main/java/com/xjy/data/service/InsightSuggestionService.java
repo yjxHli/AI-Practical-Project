@@ -18,7 +18,7 @@ import java.util.Set;
 
 /**
  * 关联洞察转建议：解析矩阵洞察编号（PAIR/COURSE/WEAK），生成一条知识技能点建议写入建议表，
- * 进入建议清单与评审流（评审流为展示性信息，无需额外写入）；无数据/非法编号显式 400。
+ * 进入建议清单，由建议页四级评审处理（本接口不写评审状态）；无数据/非法编号显式 400。
  * Implements: spec.md#REQ-44、AC-45；plan.md#3.2 `/api/v1/analysis/insights/{id}/to-suggestion`（v3.38.0）。
  */
 @Service
@@ -59,7 +59,7 @@ public class InsightSuggestionService {
         String prefix = "ADJ-" + LocalDate.now(clock).format(DATE_FORMAT) + "-";
         SuggestionEntity entity = new SuggestionEntity();
         entity.setSuggestionCode(prefix + String.format("%03d",
-                suggestionMapper.countByCodePrefix(prefix) + 1));
+                suggestionMapper.maxCodeSuffix(prefix) + 1));
         entity.setSuggestionType(TYPE_SKILL_POINT);
         entity.setPriority(draft.priority());
         entity.setDescription(draft.description());

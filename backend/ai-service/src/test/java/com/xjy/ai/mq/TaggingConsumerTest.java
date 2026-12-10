@@ -241,7 +241,7 @@ class TaggingConsumerTest {
     @DisplayName("REQ-56 任务消息缺少待打标记录：显式失败并回发失败状态，任务可人工重试")
     void req56_missingRecords_explicitFailure() throws Exception {
         String payload = objectMapper.writeValueAsString(
-                new TaggingConsumer.TaggingTaskMessage(TASK_CODE, List.of()));
+                new TaggingConsumer.TaggingTaskMessage(TASK_CODE, null, List.of()));
 
         assertThatThrownBy(() -> consumer.consume(payload))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -294,7 +294,7 @@ class TaggingConsumerTest {
     private String payload(String taskCode, TaggingConsumer.TaggingRecord... records)
             throws Exception {
         return objectMapper.writeValueAsString(
-                new TaggingConsumer.TaggingTaskMessage(taskCode, List.of(records)));
+                new TaggingConsumer.TaggingTaskMessage(taskCode, null, List.of(records)));
     }
 
     private JsonNode captureResult(String businessKey) throws Exception {

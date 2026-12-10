@@ -45,14 +45,14 @@ class JobDetailControllerTest {
   }
 
   @Test
-  @DisplayName("AC-37 返回岗位名称、需求量、同比与核心技能；无紧缺指数与状态字段")
+  @DisplayName("AC-37 返回岗位名称、岗位族、需求量、同比、核心技能、紧缺指数与状态")
   void ac37_returnsJobDetailContract() throws Exception {
     when(jobDetailService.jobDetails(any(), eq(2), eq(10))).thenReturn(new PageVO<>(
         List.of(
-            new JobDetailVO("Java开发", 100L,
-                StatsCalculator.yoy(100, 80L), List.of("Java", "Spring")),
-            new JobDetailVO("测试工程师", 40L,
-                StatsCalculator.yoy(40, null), List.of("Selenium"))),
+            new JobDetailVO("Java开发", "软件研发", 100L,
+                StatsCalculator.yoy(100, 80L), List.of("Java", "Spring"), 82.5, "紧缺"),
+            new JobDetailVO("测试工程师", "测试运维", 40L,
+                StatsCalculator.yoy(40, null), List.of("Selenium"), 55.0, "平稳")),
         12L));
 
     mockMvc.perform(get("/api/v1/dashboard/job-details")
@@ -65,12 +65,13 @@ class JobDetailControllerTest {
         .andExpect(jsonPath("$.data.total").value(12))
         .andExpect(jsonPath("$.data.records.length()").value(2))
         .andExpect(jsonPath("$.data.records[0].jobName").value("Java开发"))
+        .andExpect(jsonPath("$.data.records[0].jobFamily").value("软件研发"))
         .andExpect(jsonPath("$.data.records[0].demandCount").value(100))
         .andExpect(jsonPath("$.data.records[0].yoy.computable").value(true))
         .andExpect(jsonPath("$.data.records[0].yoy.percent").value(25.0))
         .andExpect(jsonPath("$.data.records[0].coreSkills.length()").value(2))
-        .andExpect(jsonPath("$.data.records[0].shortageIndex").doesNotExist())
-        .andExpect(jsonPath("$.data.records[0].status").doesNotExist())
+        .andExpect(jsonPath("$.data.records[0].shortageIndex").value(82.5))
+        .andExpect(jsonPath("$.data.records[0].shortageStatus").value("紧缺"))
         .andExpect(jsonPath("$.data.records[1].yoy.computable").value(false));
 
     ArgumentCaptor<DashboardFilter> captor = ArgumentCaptor.forClass(DashboardFilter.class);

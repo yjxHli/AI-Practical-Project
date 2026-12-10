@@ -10,12 +10,16 @@ import {
   fetchSuggestions,
   generateSuggestions,
   preCheckSuggestion,
+  restartAdjustmentWindow,
+  startAdjustmentWindow,
+  submitWindowReview,
   type AdjustmentImpact,
   type AdjustmentWindow,
   type SuggestionItem,
   type SuggestionList
 } from '../api/suggestions'
 import { fetchCourseSystems } from '../api/courses'
+import { fetchReports, type ReportItem } from '../api/reports'
 import { useAuthStore } from '../stores/auth'
 import { ROLES } from '../composables/usePermission'
 import SuggestionsView from './SuggestionsView.vue'
@@ -49,11 +53,18 @@ vi.mock('../api/suggestions', () => ({
   adoptSuggestion: vi.fn(),
   fetchSuggestionEvidence: vi.fn(),
   fetchAdjustmentWindow: vi.fn(),
-  fetchAdjustmentImpact: vi.fn()
+  fetchAdjustmentImpact: vi.fn(),
+  submitWindowReview: vi.fn(),
+  restartAdjustmentWindow: vi.fn(),
+  startAdjustmentWindow: vi.fn()
 }))
 
 vi.mock('../api/courses', () => ({
   fetchCourseSystems: vi.fn()
+}))
+
+vi.mock('../api/reports', () => ({
+  fetchReports: vi.fn()
 }))
 
 const preCheckMock = vi.mocked(preCheckSuggestion)
@@ -64,7 +75,11 @@ const adoptMock = vi.mocked(adoptSuggestion)
 const evidenceMock = vi.mocked(fetchSuggestionEvidence)
 const windowMock = vi.mocked(fetchAdjustmentWindow)
 const impactMock = vi.mocked(fetchAdjustmentImpact)
+const reviewMock = vi.mocked(submitWindowReview)
+const restartMock = vi.mocked(restartAdjustmentWindow)
+const startMock = vi.mocked(startAdjustmentWindow)
 const systemsMock = vi.mocked(fetchCourseSystems)
+const reportsMock = vi.mocked(fetchReports)
 
 const SYSTEMS = {
   records: [{ id: 1, majorName: '软件工程', academicYear: '2025-2026', versionNo: 'V1', remark: null }],
@@ -117,13 +132,25 @@ const WINDOW: AdjustmentWindow = {
   endDate: '2026-12-31',
   currentStage: '课程委员会评审',
   stages: [
-    { reviewLevel: '系初审', reviewStatus: '已通过', reviewTime: '2026-11-05', owner: '软件系', pendingCount: 0 },
     {
+      stageOrder: 1,
+      reviewLevel: '系初审',
+      reviewStatus: '已通过',
+      reviewTime: '2026-11-05',
+      owner: '软件系',
+      pendingCount: 0,
+      reviewOpinion: null,
+      operator: '1001'
+    },
+    {
+      stageOrder: 2,
       reviewLevel: '课程委员会',
       reviewStatus: '评审中',
       reviewTime: null,
       owner: '教务处',
-      pendingCount: 2
+      pendingCount: 2,
+      reviewOpinion: null,
+      operator: null
     }
   ]
 }
@@ -139,6 +166,22 @@ const IMPACT: AdjustmentImpact = {
   skillPointAlignmentPercent: 66.7,
   resourceCompletenessPercent: null,
   summaryPath: '/reports'
+}
+
+const REPORT_OPTION: ReportItem = {
+  id: 9,
+  reportCode: 'RPT-20261205-001',
+  reportName: '2026年度人才需求分析报告',
+  format: 'PDF',
+  status: 'REVIEWING',
+  statusLabel: '评审中',
+  versionTag: 'BRIEFING',
+  versionLabel: '汇报版',
+  summary: null,
+  coverPeriod: '2026年度',
+  pageCount: 12,
+  fileSize: 2048,
+  createdAt: '2026-12-05T09:00:00'
 }
 
 const EVIDENCE = {
@@ -164,6 +207,7 @@ async function mountView(
   listMock.mockResolvedValue(LIST)
   windowMock.mockResolvedValue(WINDOW)
   impactMock.mockResolvedValue(IMPACT)
+  reportsMock.mockResolvedValue({ records: [REPORT_OPTION], total: 1 })
 
   const wrapper = mount(SuggestionsView, { global: { plugins: [pinia] } })
   await flushPromises()
@@ -264,6 +308,38 @@ describe('SuggestionsView 专业调整建议', () => {
     expect(items[0]?.text()).toContain('增设智能软件方向')
   })
 
+  it('AC-47 建议清单分页：每页 5 条，可上一页/下一页', async () => {
+    const wrapper = await mountView()
+    const sevenItems = Array.from({ length: 7 }, (_, index) => ({
+      ...SKILL_ITEM,
+      id: index + 1,
+      adjNo: `ADJ-20261208-${String(index + 1).padStart(3, '0')}`
+    }))
+    listMock.mockResolvedValue({ stats: LIST.stats, items: sevenItems })
+    await wrapper.get('[data-testid="status-filter"]').setValue('PENDING')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="suggestion-item"]')).toHaveLength(5)
+    expect(wrapper.get('[data-testid="suggestion-page-text"]').text()).toContain('第 1 / 2 页')
+    expect(wrapper.get('[data-testid="suggestion-page-text"]').text()).toContain('共 7 条')
+
+    await wrapper.get('[data-testid="suggestion-next-page"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="suggestion-item"]')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="suggestion-page-text"]').text()).toContain('第 2 / 2 页')
+
+    await wrapper.get('[data-testid="suggestion-prev-page"]').trigger('click')
+    expect(wrapper.get('[data-testid="suggestion-page-text"]').text()).toContain('第 1 / 2 页')
+  })
+
+  it('REQ-47 关联报告筛选：选择报告后按 reportId 重新查询', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="report-filter"]').setValue(9)
+    await flushPromises()
+
+    expect(listMock).toHaveBeenLastCalledWith({ type: undefined, status: undefined, reportId: 9 })
+  })
+
   it('AC-48 查看依据：展示依据说明与数据依据，置信度已补充时展示，并可跳转完整分析依据', async () => {
     evidenceMock.mockResolvedValue(EVIDENCE)
     const wrapper = await mountView()
@@ -312,6 +388,108 @@ describe('SuggestionsView 专业调整建议', () => {
     expect(stages).toHaveLength(2)
     expect(stages[1]?.text()).toContain('教务处')
     expect(stages[1]?.text()).toContain('2')
+  })
+
+  it('AC-49 当前阶段可通过评审并刷新进度与审批信息', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.findAll('[data-testid="review-actions"]')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="review-approve"]').trigger('click')
+    expect(wrapper.find('[data-testid="review-modal"]').exists()).toBe(true)
+
+    reviewMock.mockResolvedValue({
+      ...WINDOW,
+      currentStage: '评审完成',
+      stages: WINDOW.stages.map((stage) =>
+        stage.stageOrder === 2
+          ? {
+              ...stage,
+              reviewStatus: '已通过',
+              reviewTime: '2026-12-08 10:00:00',
+              operator: '1001',
+              reviewOpinion: '同意'
+            }
+          : stage
+      )
+    })
+    await wrapper.get('[data-testid="review-opinion-input"]').setValue('同意')
+    await wrapper.get('[data-testid="review-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(reviewMock).toHaveBeenCalledWith({ stageOrder: 2, action: 'APPROVE', opinion: '同意' })
+    expect(wrapper.find('[data-testid="review-modal"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="adjustment-window"]').text()).toContain('评审完成')
+    expect(wrapper.get('[data-testid="adjustment-window"]').text()).toContain('意见：同意')
+  })
+
+  it('AC-49 驳回未填意见时拦截并提示，不发起请求', async () => {
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="review-reject"]').trigger('click')
+    await wrapper.get('[data-testid="review-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="review-error"]').text()).toContain('驳回须填写评审意见')
+    expect(reviewMock).not.toHaveBeenCalled()
+  })
+
+  it('AC-49 发起新评审：填写主题后创建新窗口并替换评审卡主题', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="window-start"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="window-start"]').trigger('click')
+    expect(wrapper.find('[data-testid="window-start-modal"]').exists()).toBe(true)
+    const theme = '课程内容更新（团队协作）：岗位需求上升且课程未覆盖，建议优先新增相关技能点'
+    await wrapper.get('[data-testid="window-start-name"]').setValue(theme)
+    startMock.mockResolvedValue({
+      ...WINDOW,
+      windowName: theme,
+      currentStage: '系初审',
+      stages: WINDOW.stages.map((stage, index) => ({
+        ...stage,
+        reviewStatus: index === 0 ? '进行中' : '待评审',
+        reviewTime: null
+      }))
+    })
+    await wrapper.get('[data-testid="window-start-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(startMock).toHaveBeenCalledWith({
+      windowName: theme,
+      startDate: '2026-11-01',
+      endDate: '2026-12-31'
+    })
+    expect(wrapper.find('[data-testid="window-start-modal"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="window-name"]').text()).toContain('团队协作')
+  })
+
+  it('AC-49 重新发起评审：确认后调用重置接口并刷新进度', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="window-restart"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="window-restart"]').trigger('click')
+    expect(wrapper.find('[data-testid="window-restart-modal"]').exists()).toBe(true)
+    restartMock.mockResolvedValue({
+      ...WINDOW,
+      currentStage: '系初审',
+      stages: WINDOW.stages.map((stage, index) => ({
+        ...stage,
+        reviewStatus: index === 0 ? '进行中' : '待评审',
+        reviewTime: null,
+        reviewOpinion: null,
+        operator: null
+      }))
+    })
+    await wrapper.get('[data-testid="window-restart-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(restartMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="window-restart-modal"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="window-current-stage"]').text()).toContain('系初审')
+  })
+
+  it('AC-49 无建议审阅确认权限时不展示评审操作', async () => {
+    const wrapper = await mountView([])
+    expect(wrapper.find('[data-testid="review-actions"]').exists()).toBe(false)
   })
 
   it('AC-50 调整影响评估：展示课程/资源与对齐度，无数据来源项显式“无数据”，查看汇总跳转报告页', async () => {

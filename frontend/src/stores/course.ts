@@ -13,6 +13,7 @@ import {
   fetchSkillPoints,
   fetchTagOptions,
   fetchUpdatePrompts,
+  rebuildUpdatePrompts,
   syncIndustryTags,
   updateCourse,
   updateSkillPoint,
@@ -129,6 +130,11 @@ export const useCourseStore = defineStore('course', () => {
     )
     if (page) {
       courses.value = page.records
+      // 原型默认展示第一门课程详情：仅在未选中课程时自动选中首条（用户 2026-12-04 裁决）。
+      if (selectedCourseId.value === null && courses.value.length > 0) {
+        selectedCourseId.value = courses.value[0].id
+        await loadSkillPoints()
+      }
     }
   }
 
@@ -222,6 +228,16 @@ export const useCourseStore = defineStore('course', () => {
     return result.synced
   }
 
+  /** 同步后重建更新提示：命中后端 rebuild 接口，成功后刷新提示与概览。 */
+  async function rebuildPrompts(): Promise<boolean> {
+    const done = await guard(() => rebuildUpdatePrompts())
+    if (done === null) {
+      return false
+    }
+    await Promise.all([loadPrompts(), loadOverview()])
+    return true
+  }
+
   async function initialize(): Promise<void> {
     await loadSystems()
     await Promise.all([loadTagOptions(), loadPrompts()])
@@ -283,6 +299,7 @@ export const useCourseStore = defineStore('course', () => {
     loadTagOptions,
     loadPrompts,
     syncTags,
+    rebuildPrompts,
     exportCourseSyllabus,
     exportSystemSyllabus,
     createSuggestion

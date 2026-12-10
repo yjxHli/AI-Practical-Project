@@ -196,6 +196,8 @@ function formatTime(value: string): string {
       </div>
     </div>
 
+    <slot name="middle" />
+
     <div class="global-notify relative">
       <button
         type="button"

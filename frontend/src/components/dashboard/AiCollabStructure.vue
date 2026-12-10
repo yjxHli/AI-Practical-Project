@@ -20,11 +20,16 @@ function percentText(value: number | null | undefined): string {
   return value === null || value === undefined ? '无法计算' : `${value.toFixed(1)}%`
 }
 
+/** 环形图中心数值：原型中百分号以更小字号紧随数值。 */
+function ratioValue(value: number | null | undefined): string {
+  return value === null || value === undefined ? '无法计算' : value.toFixed(1)
+}
+
 function ppText(change: AiCollabCard['yoyPp'] | undefined): string {
   if (!change || !change.computable || change.pp === null || change.pp === undefined) {
     return '无法计算'
   }
-  return `${change.pp > 0 ? '+' : ''}${change.pp.toFixed(1)} PP`
+  return `${change.pp > 0 ? '+' : ''}${change.pp.toFixed(1)} 个百分点`
 }
 
 const totalRatio = computed(() => props.data?.totalRatioPercent ?? null)
@@ -91,7 +96,10 @@ const segments = computed(() => {
           <div class="absolute inset-0 grid place-items-center text-center">
             <div>
               <div class="num text-[24px] font-semibold leading-none text-[#173650]">
-                <span data-testid="ai-collab-structure-total">{{ percentText(totalRatio) }}</span>
+                <span data-testid="ai-collab-structure-total">{{ ratioValue(totalRatio) }}<span
+                  v-if="totalRatio !== null"
+                  class="text-[11px] font-normal"
+                >%</span></span>
               </div>
               <div class="mt-1 text-[9px] text-[#8192a2]">AI 协同岗位</div>
             </div>
@@ -118,7 +126,6 @@ const segments = computed(() => {
           <span class="num font-semibold text-[#167f5d]">{{ ppText(data.yoyPp) }}</span>
         </div>
       </div>
-      <p class="mt-2 truncate text-[9px] text-[#93a1b1]" data-testid="ai-collab-scope">{{ data.dataScopeLabel }}</p>
     </template>
   </section>
 </template>

@@ -25,7 +25,10 @@ async function mountPanel() {
     jobCategoryCount: 86,
     dataQualityRate: 97.8,
     modelVersion: 'v3.6',
-    topSkills: []
+    topSkills: [],
+    aiAnalysis: null,
+    aiStatus: 'OK',
+    aiMessage: null
   })
   fetchResultMock.mockResolvedValue({
     totalRecords: 328640,

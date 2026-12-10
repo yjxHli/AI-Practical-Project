@@ -1,7 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchSyncStatus } from '../api/global'
 import { ROLES } from '../composables/usePermission'
 import { useAuthStore } from '../stores/auth'
 import MainLayout from './MainLayout.vue'
@@ -18,6 +19,20 @@ vi.mock('../api/auth', () => ({
   me: vi.fn()
 }))
 
+vi.mock('../api/global', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/global')>()
+  return { ...actual, fetchSyncStatus: vi.fn() }
+})
+
+const fetchSyncStatusMock = vi.mocked(fetchSyncStatus)
+
+beforeEach(() => {
+  fetchSyncStatusMock.mockResolvedValue({
+    lastUpdatedAt: '2026-12-01T10:00:00',
+    label: '季度更新'
+  })
+})
+
 const PAGE_TITLES: Array<[string, string]> = [
   ['/dashboard', '产业数据看板'],
   ['/analysis', '岗位与技能分析'],
@@ -25,6 +40,7 @@ const PAGE_TITLES: Array<[string, string]> = [
   ['/courses', '课程与技能点'],
   ['/import', '数据导入与分析'],
   ['/data-quality', '数据质量管理'],
+  ['/collect', '数据采集与补录'],
   ['/reports', '报告与成果'],
   ['/admin', '系统管理']
 ]
@@ -72,7 +88,7 @@ describe('MainLayout', () => {
     expect(wrapper.find('.layout__main').exists()).toBe(true)
   })
 
-  it('左侧导航覆盖 8 个业务页面（plan §3.1 路由表，不含登录页）', async () => {
+  it('左侧导航覆盖 9 个业务页面（数据分析员可见范围，不含登录页）', async () => {
     const { wrapper } = await mountLayout()
 
     const links = wrapper.findAll('.layout__nav .nav-item')
@@ -85,7 +101,7 @@ describe('MainLayout', () => {
 
     const groups = wrapper.findAll('.nav-group')
     expect(groups.map((group) => group.find('.nav-group__title').text())).toEqual(NAV_GROUPS)
-    expect(groups.map((group) => group.findAll('.nav-item').length)).toEqual([1, 2, 1, 3, 1])
+    expect(groups.map((group) => group.findAll('.nav-item').length)).toEqual([1, 2, 1, 4, 1])
   })
 
   it('侧边栏固定 232px（对齐原型，不提供折叠）', async () => {
@@ -112,5 +128,25 @@ describe('MainLayout', () => {
 
     expect(authStore.token).toBe('')
     expect(router.currentRoute.value.path).toBe('/login')
+  })
+
+  it('REQ-40 页头同步状态展示真实同步时间与季度标签', async () => {
+    const { wrapper } = await mountLayout()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="sync-status-text"]').text()).toBe('数据已同步')
+    expect(wrapper.get('[data-testid="sync-updated-at"]').text()).toBe('2026-12-01 10:00')
+    expect(wrapper.get('[data-testid="sync-badge"]').text()).toBe('季度更新')
+  })
+
+  it('REQ-40 同步状态获取失败时显式展示异常而不是静态正常文案', async () => {
+    fetchSyncStatusMock.mockRejectedValue(new Error('network down'))
+    const { wrapper } = await mountLayout()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="sync-status-text"]').text()).toBe('同步异常')
+    expect(wrapper.get('[data-testid="sync-updated-at"]').text()).toContain('同步状态获取失败')
+    expect(wrapper.get('[data-testid="sync-badge"]').text()).toBe('获取失败')
+    expect(wrapper.get('[data-testid="sync-badge"]').classes()).toContain('border-[#f0dcb8]')
   })
 })

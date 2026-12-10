@@ -1,5 +1,5 @@
 <template>
-  <div class="mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
+  <div class="app-page mx-auto w-full max-w-[1560px] px-6 py-5 pb-8">
     <section class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <div class="flex items-center gap-2 text-[10px] text-[#687e92]">
@@ -32,6 +32,7 @@
 
         <section v-else-if="currentStep === 2 && taskId !== null" data-testid="step-mapping">
           <MappingPanel
+            :key="taskId"
             :task-id="taskId"
             @confirmed="onMappingConfirmed"
             @abandoned="onAbandoned"
@@ -40,18 +41,21 @@
 
         <StepValidatePanel
           v-else-if="currentStep === 3 && taskId !== null"
+          :key="taskId"
           :task-id="taskId"
           @to-analysis="currentStep = 4"
         />
 
         <StepAnalysisPanel
           v-else-if="currentStep === 4 && taskId !== null"
+          :key="taskId"
           :task-id="taskId"
           @to-result="currentStep = 5"
         />
 
         <StepCompletePanel
           v-else-if="currentStep === 5 && taskId !== null"
+          :key="taskId"
           :task-id="taskId"
           @restart="reset"
         />
@@ -102,10 +106,11 @@ function onMappingConfirmed(task: ImportTaskResult): void {
   currentStep.value = 3
 }
 
-/** 任务列表查看历史导入结果（刷新/重新进入页面后仍可访问）。 */
-function openResult(id: number): void {
+/** 查看任务：统一进入该任务的分析详情页，已完成任务也可在此查看分析与导入结果。 */
+function openResult(id: number, code: string): void {
   taskId.value = id
-  currentStep.value = 5
+  taskCode.value = code
+  currentStep.value = 4
 }
 
 /** 继续确认待处理任务的字段映射。 */

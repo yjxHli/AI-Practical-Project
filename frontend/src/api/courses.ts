@@ -236,6 +236,11 @@ export function syncIndustryTags(): Promise<TagSyncResultVO> {
   return request<TagSyncResultVO>({ url: '/course-updates/tag-sync', method: 'post' })
 }
 
+/** 重建更新提示：同步产业标签后重新计算并持久化提示（后端既有接口）。 */
+export function rebuildUpdatePrompts(): Promise<void> {
+  return request<void>({ url: '/course-updates/prompts/rebuild', method: 'post' })
+}
+
 /** 建议生成结果（课程更新提示转建议）。 */
 export interface SuggestionCreatedVO {
   id: number
@@ -304,6 +309,41 @@ export function createCourseUpdateTask(
     url: `/courses/${courseId}/update-tasks`,
     method: 'post',
     data: command
+  })
+}
+
+/** 课程附件（课程大纲/教学单元文档等；项目资源下载不实现，GAP-07）。 */
+export interface CourseAttachmentVO {
+  id: number
+  courseId: number
+  originalName: string
+  fileSize: number
+  uploadedAt: string | null
+}
+
+export function fetchCourseAttachments(courseId: number): Promise<CourseAttachmentVO[]> {
+  return request<CourseAttachmentVO[]>({
+    url: `/courses/${courseId}/attachments`,
+    method: 'get'
+  })
+}
+
+export function uploadCourseAttachment(courseId: number, file: File): Promise<CourseAttachmentVO> {
+  const data = new FormData()
+  data.append('file', file)
+  return request<CourseAttachmentVO>({
+    url: `/courses/${courseId}/attachments`,
+    method: 'post',
+    data,
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+}
+
+/** 下载课程附件（返回文件流，文件名取列表中的 originalName）。 */
+export function downloadCourseAttachment(courseId: number, attachmentId: number): Promise<Blob> {
+  return download({
+    url: `/courses/${courseId}/attachments/${attachmentId}/download`,
+    method: 'get'
   })
 }
 

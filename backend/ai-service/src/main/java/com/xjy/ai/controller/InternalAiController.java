@@ -1,5 +1,7 @@
 package com.xjy.ai.controller;
 
+import com.xjy.ai.model.AnnualConclusionRequest;
+import com.xjy.ai.model.AnnualConclusionVO;
 import com.xjy.ai.model.EstimateRequest;
 import com.xjy.ai.model.EstimateVO;
 import com.xjy.ai.model.MappingSuggestionVO;
@@ -11,10 +13,14 @@ import com.xjy.ai.model.PredictionVO;
 import com.xjy.ai.model.ImportAnalysisRequest;
 import com.xjy.ai.model.ImportAnalysisResultVO;
 import com.xjy.ai.model.OverviewAnalysisRequest;
+import com.xjy.ai.model.SkillTagMappingRequest;
+import com.xjy.ai.model.SkillTagMappingVO;
+import com.xjy.ai.service.AnnualConclusionAiService;
 import com.xjy.ai.service.ImportAnalysisAiService;
 import com.xjy.ai.service.PredictionAiService;
 import com.xjy.ai.service.PreMappingService;
 import com.xjy.ai.service.PredictYearsService;
+import com.xjy.ai.service.SkillTagMappingService;
 import com.xjy.ai.service.SuggestionEstimateService;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -37,17 +43,23 @@ public class InternalAiController {
     private final PredictYearsService predictYearsService;
     private final SuggestionEstimateService suggestionEstimateService;
     private final ImportAnalysisAiService importAnalysisAiService;
+    private final SkillTagMappingService skillTagMappingService;
+    private final AnnualConclusionAiService annualConclusionAiService;
 
     public InternalAiController(PreMappingService preMappingService,
                                 PredictionAiService predictionAiService,
                                 PredictYearsService predictYearsService,
                                 SuggestionEstimateService suggestionEstimateService,
-                                ImportAnalysisAiService importAnalysisAiService) {
+                                ImportAnalysisAiService importAnalysisAiService,
+                                SkillTagMappingService skillTagMappingService,
+                                AnnualConclusionAiService annualConclusionAiService) {
         this.preMappingService = preMappingService;
         this.predictionAiService = predictionAiService;
         this.predictYearsService = predictYearsService;
         this.suggestionEstimateService = suggestionEstimateService;
         this.importAnalysisAiService = importAnalysisAiService;
+        this.skillTagMappingService = skillTagMappingService;
+        this.annualConclusionAiService = annualConclusionAiService;
     }
 
     @PostMapping("/pre-mapping")
@@ -79,9 +91,21 @@ public class InternalAiController {
         return importAnalysisAiService.analyze(request);
     }
 
+    /** 导入阶段技能标签 AI 自动映射：返回标准标签 id 与 0~1 置信度，无法判定时为 null。 */
+    @PostMapping("/map-skill-tags")
+    public List<SkillTagMappingVO> mapSkillTags(@RequestBody SkillTagMappingRequest request) {
+        return skillTagMappingService.mapSkillTags(request);
+    }
+
     /** 看板/岗位与技能分析洞察：按当期筛选统计调用外部大模型。 */
     @PostMapping("/analyze-overview")
     public ImportAnalysisResultVO analyzeOverview(@RequestBody OverviewAnalysisRequest request) {
         return importAnalysisAiService.analyzeOverview(request);
+    }
+
+    /** 年度关键结论：根据年度统计摘要生成 3~5 条结论。 */
+    @PostMapping("/annual-conclusions")
+    public List<AnnualConclusionVO> annualConclusions(@RequestBody AnnualConclusionRequest request) {
+        return annualConclusionAiService.generate(request);
     }
 }

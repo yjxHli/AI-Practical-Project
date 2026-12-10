@@ -11,7 +11,7 @@
 | 脚本 | [`perf/dashboard-load-test.js`](file:///d:/AI_Coding/forcast_system/perf/dashboard-load-test.js)，零依赖 Node 脚本，50 并发、30s、超时 30s |
 | 覆盖接口 | `job-demand`、`job-trend`、`skill-heat`、`ai-collab`、`enterprise-coverage`、`skill-ranking`、`region-comparison`、`shortage`、`job-details`、`data-quality` |
 | 筛选组合 | 4 组轮转：`QUARTER 2026Q4`、`YEAR 2026`、`QUARTER 2026Q3 + region=江苏`、`QUARTER 2026Q4 + industry=行业-03 + jobFamily=DATA_AI` |
-| 数据集 | NFR-01 宣传量级基线（`tasks.md` 附录备注：待复核、仅作性能基线）：[`perf/dashboard-seed.sql`](file:///d:/AI_Coding/forcast_system/perf/dashboard-seed.sql) 生成 `job_record=1,240,000`、`job_tag=2,480,000`、`tag_mapping=2,480,000`、`company=5,000`、`std_skill_tag=200`，库大小约 1.0GB |
+| 数据集 | 性能基线（合成数据）：NFR-01 已改为系统内实时统计，此处 124 万为容量压测基线：[`perf/dashboard-seed.sql`](file:///d:/AI_Coding/forcast_system/perf/dashboard-seed.sql) 生成 `job_record=1,240,000`、`job_tag=2,480,000`、`tag_mapping=2,480,000`、`company=5,000`、`std_skill_tag=200`，库大小约 1.0GB |
 | 环境 | MySQL 8（本机 Windows 服务）、Redis 7.4（Docker）、data-service Java 17；压测后已清理合成数据 |
 
 ## 2. 调优过程
@@ -107,4 +107,4 @@ mysql -uroot -p123456 -e "USE data_db; TRUNCATE stat_tag_first_seen; TRUNCATE ta
 - **验收通过**：124 万基线、50 并发下，冷启动与缓存稳态 P95 均约 13~14ms，全部接口 ≤3s（NFR-03 满足）。
 - **汇总表时效性（低）**：`stat_tag_first_seen` 为异步派生数据，刷新由 `tagFirstSeenSummaryJob` 触发（全量重建约 23s，建议每小时或导入完成后调度）；刷新前新增标签可能延迟体现。明细表仍为唯一事实源。
 - **部署前置（已关闭）**：XXL-Job 管理端已部署（`:8090/xxl-job-admin`），`tagFirstSeenSummaryJob` 已登记并手动触发成功（`handle_code=200`）；汇总重建由调度平台每小时执行。
-- 说明：NFR-01 的 124 万条为待复核宣传口径，仅作性能基线，不作为业务门禁；本次以更强基线验证，结论对生产容量评估更有参考价值。
+- 说明：NFR-01 已改为系统内实时统计口径；124 万条为性能测试合成基线，仅用于容量评估，不作为业务门禁。

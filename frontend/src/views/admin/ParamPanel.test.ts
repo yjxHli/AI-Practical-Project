@@ -9,6 +9,7 @@ import ParamPanel from './ParamPanel.vue'
 /**
  * T302：参数配置功能区测试。
  * 依据：spec.md#REQ-63、AC-75、REQ-74、AC-92；plan.md#3.2 /api/v1/admin/params。
+ * 视觉对齐原型后表单改为「两列标签在上 + 底部统一提交」，断言随交互方式同步调整。
  */
 
 vi.mock('../../api/params', async (importOriginal) => {
@@ -60,14 +61,14 @@ describe('ParamPanel 参数配置', () => {
     expect(paramsMock).not.toHaveBeenCalled()
   })
 
-  it('AC-75 参数列表：展示 key/当前值/说明', async () => {
+  it('AC-75 参数列表：展示说明、当前值与 key', async () => {
     const wrapper = await mountPanel()
 
     const row = wrapper.get('[data-testid="param-row-import.match.timeoutMinutes"]')
-    expect(row.text()).toContain('import.match.timeoutMinutes')
     expect(row.text()).toContain('导入映射匹配超时（分钟）')
     expect((wrapper.get('[data-testid="param-input-import.match.timeoutMinutes"]')
       .element as HTMLInputElement).value).toBe('30')
+    expect(wrapper.get('[data-testid="params-applied"]').text()).toContain('30')
   })
 
   it('AC-92 提交变更：生成复核单并提示待复核（不声称已生效）', async () => {
@@ -75,7 +76,7 @@ describe('ParamPanel 参数配置', () => {
     const wrapper = await mountPanel()
 
     await wrapper.get('[data-testid="param-input-import.match.timeoutMinutes"]').setValue('45')
-    await wrapper.get('[data-testid="param-submit-import.match.timeoutMinutes"]').trigger('click')
+    await wrapper.get('[data-testid="params-submit"]').trigger('submit')
     await flushPromises()
 
     expect(submitMock).toHaveBeenCalledWith('import.match.timeoutMinutes', { value: '45' })
@@ -90,7 +91,7 @@ describe('ParamPanel 参数配置', () => {
     const wrapper = await mountPanel()
 
     await wrapper.get('[data-testid="param-input-import.match.timeoutMinutes"]').setValue('abc')
-    await wrapper.get('[data-testid="param-submit-import.match.timeoutMinutes"]').trigger('click')
+    await wrapper.get('[data-testid="params-submit"]').trigger('submit')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="params-message"]').text()).toContain('参数值必须为数值')
@@ -100,7 +101,7 @@ describe('ParamPanel 参数配置', () => {
     const wrapper = await mountPanel()
 
     await wrapper.get('[data-testid="param-input-import.match.timeoutMinutes"]').setValue(' ')
-    await wrapper.get('[data-testid="param-submit-import.match.timeoutMinutes"]').trigger('click')
+    await wrapper.get('[data-testid="params-submit"]').trigger('submit')
     await flushPromises()
 
     expect(submitMock).not.toHaveBeenCalled()

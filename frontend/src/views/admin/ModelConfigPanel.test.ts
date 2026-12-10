@@ -95,7 +95,7 @@ async function mountPanel(): Promise<VueWrapper> {
   statusMock.mockResolvedValue(undefined)
   savePolicyMock.mockResolvedValue(POLICY)
   quotaMock.mockResolvedValue(QUOTA)
-  saveQuotaMock.mockResolvedValue({ ...QUOTA, alertThresholdPct: 90 })
+  saveQuotaMock.mockResolvedValue({ ...QUOTA, monthlyTokenQuota: 500000, alertThresholdPct: 90 })
 
   const wrapper = mount(ModelConfigPanel)
   await flushPromises()
@@ -180,21 +180,25 @@ describe('ModelConfigPanel 模型配置', () => {
     await flushPromises()
 
     expect(quotaMock).toHaveBeenCalledWith(1)
-    expect(wrapper.get('[data-testid="quota-usage"]').text()).toContain('60000')
-    expect(wrapper.get('[data-testid="quota-usage"]').text()).toContain('100000')
-    expect(wrapper.get('[data-testid="quota-usage"]').text()).toContain('60.0%')
+    // 布局对齐原型后：用量以千分位展示，占比在卡片汇总区呈现。
+    const panelText = wrapper.get('[data-testid="quota-panel"]').text()
+    expect(panelText).toContain('60,000')
+    expect(panelText).toContain('100,000')
+    expect(panelText).toContain('60.0%')
 
     await wrapper.get('[data-testid="quota-threshold"]').setValue('90')
-    await wrapper.get('[data-testid="quota-notify"]').setValue('EMAIL')
+    await wrapper.get('[data-testid="quota-notify"]').setValue('IN_APP')
     await wrapper.get('[data-testid="quota-save"]').trigger('submit')
     await flushPromises()
 
     expect(saveQuotaMock).toHaveBeenCalledWith(1, {
       monthlyTokenQuota: 100000,
       alertThresholdPct: 90,
-      notifyMethod: 'EMAIL'
+      notifyMethod: 'IN_APP'
     })
     expect(wrapper.get('[data-testid="quota-hint"]').text()).toContain('已保存')
+    // 保存后右侧「模型用量」立即使用新配额，无需刷新页面。
+    expect(wrapper.get('[data-testid="quota-panel"]').text()).toContain('500,000')
   })
 
   it('REQ-67 测试连通性：调用测试接口并展示成功结果', async () => {

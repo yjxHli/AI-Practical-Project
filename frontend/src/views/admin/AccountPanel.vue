@@ -201,450 +201,346 @@ function dataScopeLabel(code: string): string {
 function formatTime(value: string | null): string {
   return value ? value.replace('T', ' ').slice(0, 19) : '—'
 }
+
+/** 角色徽标配色（对齐原型角色色块）。 */
+function roleBadgeClass(code: string): string {
+  switch (code) {
+    case 'SYS_ADMIN':
+    case 'SUPER_ADMIN':
+      return 'bg-[#f7f2e9] text-[#8a682f]'
+    case 'SEC_ADMIN':
+      return 'bg-[#eaf7f1] text-[#177f59]'
+    case 'AUDITOR':
+    case 'TEACHER':
+      return 'bg-[#f1f0fa] text-[#5a5ca5]'
+    case 'MAJOR_LEADER':
+      return 'bg-[#eef5fb] text-[#2c6288]'
+    case 'DATA_ANALYST':
+      return 'bg-[#eaf4fc] text-[#2c6489]'
+    default:
+      return 'bg-[#f1f5f8] text-[#4e6a80]'
+  }
+}
+
+/** 头像圆形色块配色（按角色区分）。 */
+function avatarClass(code: string): string {
+  switch (code) {
+    case 'SYS_ADMIN':
+    case 'SUPER_ADMIN':
+      return 'bg-[#fef3c7] text-[#8d641c]'
+    case 'SEC_ADMIN':
+      return 'bg-[#dcfce7] text-[#226c50]'
+    case 'AUDITOR':
+      return 'bg-[#ede9fe] text-[#6557a0]'
+    case 'MAJOR_LEADER':
+      return 'bg-[#dbeafe] text-[#1a5b8c]'
+    case 'TEACHER':
+      return 'bg-[#dcfce7] text-[#226c50]'
+    case 'DATA_ANALYST':
+      return 'bg-[#e0f2fe] text-[#1e6289]'
+    default:
+      return 'bg-[#f1f5f9] text-[#687d8e]'
+  }
+}
 </script>
 
 <template>
-  <section class="account-panel" data-testid="account-panel">
-    <header class="panel__header">
+  <section data-testid="account-panel">
+    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[#edf2f7] px-4 py-3">
       <div>
-        <h2 class="panel__title">账号列表</h2>
-        <p class="panel__sub">按角色与权限范围维护账号与数据权限</p>
+        <h3 class="text-[13px] font-semibold text-[#17344f]">账号列表</h3>
+        <p class="mt-0.5 text-[10px] text-[#8b9aa9]">按角色分配数据范围与功能权限</p>
       </div>
-      <div class="panel__actions">
-        <button class="btn" data-testid="account-refresh" type="button" @click="store.loadAccounts()">
+      <div class="flex items-center gap-2">
+        <span class="text-[9px] text-[#8a99a7]">显示 <span data-testid="account-total">{{ store.total }}</span> 个账号</span>
+        <button
+          class="h-7 rounded border border-[#d6e2ec] bg-white px-2.5 text-[9px] text-[#315c7f] hover:bg-[#f7fafc]"
+          data-testid="account-refresh"
+          type="button"
+          @click="store.loadAccounts()"
+        >
           刷新
         </button>
-        <button class="btn btn--primary" data-testid="new-account" type="button" @click="openCreate">
-          新建账号
+        <button
+          class="flex h-7 items-center gap-1 rounded bg-[#eef6fc] px-2.5 text-[9px] text-[#22638e] hover:bg-[#e2f0fa]"
+          data-testid="new-account"
+          type="button"
+          @click="openCreate"
+        >
+          <svg class="ic text-[12px]" aria-hidden="true"><use href="#i-add-circle-linear" /></svg>
+          新增
         </button>
       </div>
     </header>
 
     <p
       v-if="feedback"
-      class="panel__feedback"
-      :class="feedback.type === 'error' ? 'panel__feedback--error' : 'panel__feedback--success'"
+      class="mx-4 mt-2 rounded-sm px-3 py-2 text-[9px]"
+      :class="feedback.type === 'error'
+        ? 'border border-[#efc7c3] bg-[#fdf4f3] text-[#a8382f]'
+        : 'border border-[#cfe3d9] bg-[#f2fbf7] text-[#177f59]'"
       data-testid="account-feedback"
       role="alert"
     >
       {{ feedback.message }}
     </p>
 
-    <p v-if="store.error" class="panel__feedback panel__feedback--error" data-testid="accounts-error" role="alert">
+    <p
+      v-if="store.error"
+      class="mx-4 mt-2 rounded-sm border border-[#efc7c3] bg-[#fdf4f3] px-3 py-2 text-[9px] text-[#a8382f]"
+      data-testid="accounts-error"
+      role="alert"
+    >
       账号列表加载失败：{{ store.error.message }}
       <span v-if="store.error.traceId">（traceId：{{ store.error.traceId }}）</span>
     </p>
 
-    <section class="account-toolbar" data-testid="account-toolbar">
-      <input
-        v-model="store.keyword"
-        data-testid="account-search"
-        placeholder="搜索姓名 / 账号 / 部门 / 工号"
-        @keyup.enter="applyFilters"
-      />
-      <select v-model="store.roleCode" data-testid="account-role-filter" aria-label="按角色筛选">
+    <section class="flex flex-wrap items-center gap-2 border-b border-[#edf2f7] bg-[#fbfcfd] px-4 py-2" data-testid="account-toolbar">
+      <div class="flex h-7 min-w-[170px] items-center gap-1.5 rounded border border-[#d8e3ed] bg-white px-2">
+        <svg class="ic text-[13px] text-[#8999a8]" aria-hidden="true"><use href="#i-magnifer-linear" /></svg>
+        <input
+          v-model="store.keyword"
+          class="h-full w-full border-0 bg-transparent p-0 text-[10px] text-[#344d62] outline-none placeholder:text-[#a0acb8]"
+          data-testid="account-search"
+          placeholder="搜索姓名 / 账号 / 部门 / 工号"
+          @keyup.enter="applyFilters"
+        />
+      </div>
+      <select
+        v-model="store.roleCode"
+        class="h-7 rounded border border-[#d8e3ed] bg-white px-2 text-[9px] text-[#425c71] outline-none"
+        data-testid="account-role-filter"
+        aria-label="按角色筛选"
+      >
         <option value="">全部角色</option>
         <option v-for="role in ROLE_OPTIONS" :key="role.code" :value="role.code">
           {{ role.name }}
         </option>
       </select>
-      <select v-model="store.status" data-testid="account-status-filter" aria-label="按状态筛选">
+      <select
+        v-model="store.status"
+        class="h-7 rounded border border-[#d8e3ed] bg-white px-2 text-[9px] text-[#425c71] outline-none"
+        data-testid="account-status-filter"
+        aria-label="按状态筛选"
+      >
         <option value="">全部状态</option>
         <option value="ACTIVE">启用</option>
         <option value="DISABLED">停用</option>
       </select>
-      <button class="btn btn--small" data-testid="account-search-submit" type="button" @click="applyFilters">
+      <button
+        class="h-7 rounded bg-[#0f5b96] px-3 text-[9px] font-medium text-white hover:bg-[#0b4a7a]"
+        data-testid="account-search-submit"
+        type="button"
+        @click="applyFilters"
+      >
         查询
       </button>
-      <button class="btn btn--small" data-testid="account-search-reset" type="button" @click="resetFilters">
+      <button
+        class="h-7 rounded border border-[#d3dfe9] bg-white px-3 text-[9px] text-[#5e7284] hover:bg-[#f7fafc]"
+        data-testid="account-search-reset"
+        type="button"
+        @click="resetFilters"
+      >
         重置
       </button>
-      <span class="account-toolbar__total" data-testid="account-total">共 {{ store.total }} 个账号</span>
     </section>
 
-    <form
-      v-if="formVisible"
-      class="account-form"
-      data-testid="account-form"
-      @submit.prevent="submitForm"
-    >
-      <h3 class="account-form__title">{{ editingId === null ? '新建系统账号' : '维护账号' }}</h3>
-      <div class="account-form__grid">
-        <label class="field">
-          <span>姓名</span>
-          <input v-model="form.name" data-testid="field-name" required />
-        </label>
-        <label class="field">
-          <span>登录账号</span>
-          <input
-            v-model="form.accountName"
-            data-testid="field-account-name"
-            :disabled="editingId !== null"
-            required
-          />
-        </label>
-        <label v-if="editingId === null" class="field">
-          <span>初始密码</span>
-          <input v-model="form.password" data-testid="field-password" type="password" required />
-        </label>
-        <label class="field">
-          <span>工号/统一认证账号（仅展示）</span>
-          <input v-model="form.employeeNo" data-testid="field-employee-no" required />
-        </label>
-        <label class="field">
-          <span>所属部门</span>
-          <input v-model="form.department" data-testid="field-department" required />
-        </label>
-        <label class="field">
-          <span>所在城市</span>
-          <input v-model="form.city" data-testid="field-city" required />
-        </label>
-        <label class="field">
-          <span>角色</span>
-          <select v-model="form.roleCode" data-testid="field-role" required>
-            <option value="" disabled>请选择角色</option>
-            <option v-for="role in ROLE_OPTIONS" :key="role.code" :value="role.code">
-              {{ role.name }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>数据范围</span>
-          <select v-model="form.dataScope" data-testid="field-data-scope" required>
-            <option value="" disabled>请选择数据范围</option>
-            <option v-for="scope in DATA_SCOPE_OPTIONS" :key="scope.code" :value="scope.code">
-              {{ scope.name }}
-            </option>
-          </select>
-        </label>
-        <label class="field field--wide">
-          <span>权限说明</span>
-          <textarea v-model="form.permissionNote" data-testid="field-permission-note" rows="2" />
-        </label>
-      </div>
-      <p class="account-form__hint">
-        所在城市将作为看板【本地】城市的判定依据；账号创建立即生效，停用与密码重置需复核通过后生效。
-      </p>
-      <div class="account-form__actions">
-        <button class="btn btn--primary" data-testid="save-account" type="submit" :disabled="submitting">
-          {{ submitting ? '提交中…' : '提交' }}
-        </button>
-        <button class="btn" type="button" @click="closeForm">取消</button>
-      </div>
-    </form>
-
-    <form
-      v-if="resetTargetId !== null"
-      class="reset-form"
-      data-testid="reset-password-form"
-      @submit.prevent="submitReset"
-    >
-      <label class="field">
-        <span>新密码（8 位以上且含字母与数字）</span>
-        <input v-model="resetPasswordValue" data-testid="reset-password-input" type="password" required />
-      </label>
-      <div class="account-form__actions">
-        <button class="btn btn--primary" data-testid="reset-password-submit" type="submit">确认重置</button>
-        <button class="btn" type="button" @click="cancelReset">取消</button>
-      </div>
-    </form>
-
-    <div class="table-wrapper">
-      <table class="account-table">
-        <thead>
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[760px] border-collapse text-left">
+        <thead class="bg-[#f7f9fb] text-[9px] text-[#718396]">
           <tr>
-            <th>账号 / 姓名</th>
-            <th>部门</th>
-            <th>角色</th>
-            <th>数据范围</th>
-            <th>最近登录</th>
-            <th>状态</th>
-            <th>操作</th>
+            <th class="px-3 py-2.5 font-medium">账号 / 姓名</th>
+            <th class="px-3 py-2.5 font-medium">部门</th>
+            <th class="px-3 py-2.5 font-medium">角色</th>
+            <th class="px-3 py-2.5 font-medium">数据范围</th>
+            <th class="px-3 py-2.5 font-medium">最近登录</th>
+            <th class="px-3 py-2.5 font-medium">状态</th>
+            <th class="px-3 py-2.5 text-right font-medium">操作</th>
           </tr>
         </thead>
-        <tbody>
-          <tr v-for="account in store.accounts" :key="account.id" :data-account-id="account.id">
-            <td>
-              <div class="identity">
-                <strong>{{ account.name }}</strong>
-                <span>{{ account.accountName }}</span>
-                <small>{{ account.employeeNo }}</small>
+        <tbody class="divide-y divide-[#edf2f6] text-[9.5px] text-[#455b6f]">
+          <tr v-for="account in store.accounts" :key="account.id" :data-account-id="account.id" class="hover:bg-[#fafcfe]">
+            <td class="px-3 py-2.5">
+              <div class="flex items-center gap-2">
+                <span class="grid h-6 w-6 place-items-center rounded-full text-[9px] font-semibold" :class="avatarClass(account.roleCode)">
+                  {{ account.name.slice(0, 1) }}
+                </span>
+                <div>
+                  <div class="font-medium text-[#2c4a60]">{{ account.name }}</div>
+                  <div class="text-[8px] text-[#94a2af]">{{ account.accountName }}</div>
+                </div>
               </div>
             </td>
-            <td>
-              <div class="identity">
-                <span>{{ account.department }}</span>
-                <small>{{ account.city }}</small>
-              </div>
+            <td class="px-3 py-2.5">
+              <div>{{ account.department }}</div>
+              <div class="text-[8px] text-[#94a2af]">{{ account.city }}</div>
             </td>
-            <td>{{ account.roleName }}</td>
-            <td>{{ dataScopeLabel(account.dataScope) }}</td>
-            <td>{{ formatTime(account.lastLoginAt) }}</td>
-            <td>{{ account.status === 'ACTIVE' ? '启用' : '停用' }}</td>
-            <td class="account-table__actions">
-              <button class="btn btn--small" data-testid="edit-account" type="button" @click="openEdit(account)">
-                编辑
-              </button>
-              <button class="btn btn--small" data-testid="toggle-status" type="button" @click="toggleStatus(account)">
-                {{ account.status === 'ACTIVE' ? '停用' : '启用' }}
-              </button>
-              <button class="btn btn--small" data-testid="reset-password" type="button" @click="openReset(account)">
-                重置密码
-              </button>
-              <button class="btn btn--small" data-testid="force-logout" type="button" @click="forceLogout(account)">
-                强制下线
-              </button>
+            <td class="px-3 py-2.5">
+              <span class="rounded-sm px-1.5 py-0.5 text-[8px]" :class="roleBadgeClass(account.roleCode)">{{ account.roleName }}</span>
+            </td>
+            <td class="px-3 py-2.5">{{ dataScopeLabel(account.dataScope) }}</td>
+            <td class="px-3 py-2.5 text-[#75899a]">{{ formatTime(account.lastLoginAt) }}</td>
+            <td class="px-3 py-2.5">
+              <span
+                class="rounded-sm border px-1.5 py-0.5 text-[8px]"
+                :class="account.status === 'ACTIVE'
+                  ? 'border-[#cfe3d9] bg-[#f2fbf7] text-[#177f59]'
+                  : 'border-[#dae2ea] bg-[#f5f7f9] text-[#748696]'"
+              >
+                {{ account.status === 'ACTIVE' ? '启用' : '停用' }}
+              </span>
+            </td>
+            <td class="px-3 py-2.5">
+              <div class="flex flex-wrap items-center justify-end gap-1.5">
+                <button class="text-[8.5px] text-[#236a9b] hover:underline" data-testid="edit-account" type="button" @click="openEdit(account)">
+                  编辑
+                </button>
+                <button class="text-[8.5px] text-[#236a9b] hover:underline" data-testid="toggle-status" type="button" @click="toggleStatus(account)">
+                  {{ account.status === 'ACTIVE' ? '停用' : '启用' }}
+                </button>
+                <button class="text-[8.5px] text-[#236a9b] hover:underline" data-testid="reset-password" type="button" @click="openReset(account)">
+                  重置密码
+                </button>
+                <button class="text-[8.5px] text-[#236a9b] hover:underline" data-testid="force-logout" type="button" @click="forceLogout(account)">
+                  强制下线
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
       </table>
-      <p v-if="store.loading" class="table-hint">加载中…</p>
-      <p v-else-if="store.accounts.length === 0" class="table-hint">暂无账号</p>
+      <p v-if="store.loading" class="px-4 py-4 text-center text-[9px] text-[#93a1af]">加载中…</p>
+      <p v-else-if="store.accounts.length === 0" class="px-4 py-4 text-center text-[9px] text-[#93a1af]">暂无账号</p>
     </div>
 
-    <div class="pager" data-testid="account-pager">
-      <button
-        class="btn btn--small"
-        type="button"
-        :disabled="store.page <= 1"
-        data-testid="account-prev-page"
-        @click="changePage(store.page - 1)"
-      >
-        上一页
-      </button>
-      <span>第 {{ store.page }} / {{ totalPages }} 页</span>
-      <button
-        class="btn btn--small"
-        type="button"
-        :disabled="store.page >= totalPages"
-        data-testid="account-next-page"
-        @click="changePage(store.page + 1)"
-      >
-        下一页
-      </button>
+    <div class="flex items-center justify-between border-t border-[#edf2f7] px-4 py-2 text-[8.5px] text-[#93a1af]">
+      <span>账号数据由统一身份认证同步 · 停用账号保留历史操作记录</span>
+      <div class="flex items-center gap-2" data-testid="account-pager">
+        <button
+          class="h-6 rounded border border-[#d6e2ec] bg-white px-2 text-[8.5px] text-[#315c7f] hover:bg-[#f7fafc] disabled:cursor-not-allowed disabled:opacity-40"
+          type="button"
+          :disabled="store.page <= 1"
+          data-testid="account-prev-page"
+          @click="changePage(store.page - 1)"
+        >
+          上一页
+        </button>
+        <span>第 {{ store.page }} / {{ totalPages }} 页</span>
+        <button
+          class="h-6 rounded border border-[#d6e2ec] bg-white px-2 text-[8.5px] text-[#315c7f] hover:bg-[#f7fafc] disabled:cursor-not-allowed disabled:opacity-40"
+          type="button"
+          :disabled="store.page >= totalPages"
+          data-testid="account-next-page"
+          @click="changePage(store.page + 1)"
+        >
+          下一页
+        </button>
+      </div>
+    </div>
+
+    <div v-if="formVisible" class="fixed inset-0 z-50 flex items-center justify-center bg-[#0b2238]/40 p-6">
+      <div class="w-full max-w-[540px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <div>
+            <h3 class="text-[14px] font-semibold text-[#17344f]">{{ editingId === null ? '新增系统账号' : '维护账号' }}</h3>
+            <p class="mt-0.5 text-[10px] text-[#8a99a7]">账号信息将同步至统一身份认证，初始密码由系统发送</p>
+          </div>
+          <button class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]" type="button" aria-label="关闭" @click="closeForm">
+            <svg class="ic text-[19px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <form data-testid="account-form" class="p-5" @submit.prevent="submitForm">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">姓名</span>
+              <input v-model="form.name" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="field-name" required />
+            </label>
+            <label class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">登录账号</span>
+              <input v-model="form.accountName" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none disabled:opacity-60" data-testid="field-account-name" :disabled="editingId !== null" required />
+            </label>
+            <label v-if="editingId === null" class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">初始密码</span>
+              <input v-model="form.password" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="field-password" type="password" required />
+            </label>
+            <label class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">工号/统一认证账号（仅展示）</span>
+              <input v-model="form.employeeNo" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="field-employee-no" required />
+            </label>
+            <label class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">所属部门</span>
+              <input v-model="form.department" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="field-department" required />
+            </label>
+            <label class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">所在城市</span>
+              <input v-model="form.city" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="field-city" required />
+            </label>
+            <label class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">角色</span>
+              <select v-model="form.roleCode" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="field-role" required>
+                <option value="" disabled>请选择角色</option>
+                <option v-for="role in ROLE_OPTIONS" :key="role.code" :value="role.code">
+                  {{ role.name }}
+                </option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-[10px] font-medium text-[#536b7e]">数据范围</span>
+              <select v-model="form.dataScope" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="field-data-scope" required>
+                <option value="" disabled>请选择数据范围</option>
+                <option v-for="scope in DATA_SCOPE_OPTIONS" :key="scope.code" :value="scope.code">
+                  {{ scope.name }}
+                </option>
+              </select>
+            </label>
+            <label class="col-span-full block">
+              <span class="text-[10px] font-medium text-[#536b7e]">权限说明</span>
+              <textarea v-model="form.permissionNote" class="mt-1.5 w-full rounded border border-[#d7e2ec] bg-white px-2.5 py-2 text-[10px] text-[#344d62] outline-none" data-testid="field-permission-note" rows="2" />
+            </label>
+          </div>
+          <div class="mt-3 flex items-start gap-1.5 rounded-sm bg-[#f4f8fc] px-3 py-2 text-[8.5px] leading-4 text-[#718596]">
+            <svg class="ic mt-0.5 shrink-0 text-[11px] text-[#2b7a6a]" aria-hidden="true"><use href="#i-shield-check-linear" /></svg>
+            <span>所在城市将作为看板【本地】城市的判定依据；账号创建立即生效，停用与密码重置需复核通过后生效。</span>
+          </div>
+          <div class="mt-4 flex justify-end gap-2">
+            <button class="h-8 rounded border border-[#d3dfe9] px-4 text-[10px] text-[#5e7284] hover:bg-[#f7fafc]" type="button" @click="closeForm">
+              取消
+            </button>
+            <button class="flex h-8 items-center gap-1.5 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white hover:bg-[#0b4a7a] disabled:opacity-60" data-testid="save-account" type="submit" :disabled="submitting">
+              <svg class="ic text-[13px]" aria-hidden="true"><use href="#i-user-plus-linear" /></svg>
+              {{ submitting ? '提交中…' : '提交' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div v-if="resetTargetId !== null" class="fixed inset-0 z-50 flex items-center justify-center bg-[#0b2238]/40 p-6">
+      <div class="w-full max-w-[430px] overflow-hidden rounded-md border border-[#cbd9e6] bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-[#e5edf4] px-5 py-3.5">
+          <div>
+            <h3 class="text-[14px] font-semibold text-[#17344f]">重置登录密码</h3>
+            <p class="mt-0.5 text-[10px] text-[#8a99a7]">提交后进入复核流程，复核通过后该账号需重新登录</p>
+          </div>
+          <button class="grid h-7 w-7 place-items-center rounded text-[#7b8b9a] hover:bg-[#f2f6f9]" type="button" aria-label="关闭" @click="cancelReset">
+            <svg class="ic text-[19px]" aria-hidden="true"><use href="#i-close-circle-linear" /></svg>
+          </button>
+        </div>
+        <form data-testid="reset-password-form" class="p-5" @submit.prevent="submitReset">
+          <label class="block">
+            <span class="text-[10px] font-medium text-[#536b7e]">新密码（6 位以上）</span>
+            <input v-model="resetPasswordValue" class="mt-1.5 h-8 w-full rounded border border-[#d7e2ec] bg-white px-2.5 text-[10px] text-[#344d62] outline-none" data-testid="reset-password-input" type="password" required />
+          </label>
+          <div class="mt-4 flex justify-end gap-2">
+            <button class="h-8 rounded border border-[#d3dfe9] px-4 text-[10px] text-[#5e7284] hover:bg-[#f7fafc]" type="button" @click="cancelReset">
+              取消
+            </button>
+            <button class="h-8 rounded bg-[#0f5b96] px-4 text-[10px] font-medium text-white hover:bg-[#0b4a7a]" data-testid="reset-password-submit" type="submit">
+              确认重置
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   </section>
 </template>
-
-<style scoped>
-.account-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.panel__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.panel__title {
-  margin: 0;
-  font-size: 16px;
-}
-
-.panel__sub {
-  margin: 4px 0 0;
-  color: var(--color-text-muted, #7b8798);
-  font-size: 12px;
-}
-
-.panel__actions {
-  display: flex;
-  gap: 8px;
-}
-
-.identity {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.identity span {
-  color: var(--color-text, #1f2a3d);
-}
-
-.identity small {
-  color: var(--color-text-muted, #7b8798);
-  font-size: 11px;
-}
-
-.panel__feedback {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-}
-
-.panel__feedback--success {
-  background: rgba(77, 163, 255, 0.12);
-  color: var(--color-accent, #4da3ff);
-}
-
-.panel__feedback--error {
-  background: rgba(255, 107, 107, 0.12);
-  color: #ff8f8f;
-}
-
-.btn {
-  padding: 6px 12px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text, #e6edf7);
-  cursor: pointer;
-}
-
-.btn--primary {
-  border-color: var(--color-accent, #4da3ff);
-  background: var(--color-accent, #4da3ff);
-  color: #04101f;
-  font-weight: 600;
-}
-
-.btn--small {
-  padding: 4px 8px;
-  margin: 0 4px 4px 0;
-  font-size: 12px;
-}
-
-.account-form,
-.reset-form {
-  padding: 16px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 8px;
-  background: rgba(16, 26, 46, 0.75);
-}
-
-.account-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 8px;
-}
-
-.account-toolbar input,
-.account-toolbar select {
-  padding: 6px 10px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 6px;
-  background: var(--color-bg, #0b1220);
-  color: var(--color-text, #e6edf7);
-  font-size: 13px;
-}
-
-.account-toolbar__total {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--color-text-muted, #a9b7cc);
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--color-text-muted, #a9b7cc);
-}
-
-.pager .btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.account-form__title {
-  margin: 0 0 12px;
-  font-size: 15px;
-}
-
-.account-form__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--color-text-muted, #a9b7cc);
-}
-
-.field--wide {
-  grid-column: 1 / -1;
-}
-
-.field input,
-.field select,
-.field textarea {
-  padding: 8px 10px;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 6px;
-  background: var(--color-bg, #0b1220);
-  color: var(--color-text, #e6edf7);
-}
-
-.field input:disabled {
-  opacity: 0.6;
-}
-
-.account-form__hint {
-  margin: 12px 0 0;
-  font-size: 12px;
-  color: var(--color-text-muted, #a9b7cc);
-}
-
-.account-form__actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.reset-form {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.table-wrapper {
-  overflow-x: auto;
-  border: 1px solid var(--color-border, #1e2c47);
-  border-radius: 8px;
-}
-
-.account-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.account-table th,
-.account-table td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border, #1e2c47);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.account-table th {
-  color: var(--color-text-muted, #a9b7cc);
-  font-weight: 500;
-}
-
-.account-table__actions {
-  min-width: 240px;
-}
-
-.table-hint {
-  margin: 0;
-  padding: 16px;
-  color: var(--color-text-muted, #a9b7cc);
-  text-align: center;
-}
-</style>

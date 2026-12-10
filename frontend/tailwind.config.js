@@ -1,8 +1,9 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{vue,ts}'],
-  // 关闭 preflight：逐页重构期间不重置既有页面样式，仅使用工具类还原原型布局。
+  // 开启 preflight：原型 prototype.html 使用完整 Tailwind 预置样式，
+  // 只有保持一致才能逐页 1:1 还原（输入框无内边框、标题无默认边距、边框基线统一）。
   corePlugins: {
-    preflight: false
+    preflight: true
   }
 }

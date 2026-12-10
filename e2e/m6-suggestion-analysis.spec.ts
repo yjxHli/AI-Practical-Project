@@ -42,7 +42,7 @@ async function login(page: Page): Promise<void> {
   await page.goto('/login')
   await page.getByTestId('account').fill(ACCOUNT as string)
   await page.getByTestId('password').fill(PASSWORD as string)
-  await page.getByRole('button', { name: '登录' }).click()
+  await page.locator('form button[type="submit"]').click()
   await page.waitForURL((url) => !url.pathname.startsWith('/login'))
 }
 
@@ -50,21 +50,26 @@ test('M6-01 生成建议→查看依据→采纳仅改状态（AC-24/25/26/47/48
   test.slow()
   await login(page)
   await page.goto('/suggestions')
-  await expect(page.getByTestId('suggestion-wizard')).toBeVisible()
+  await expect(page.getByTestId('suggestion-page-header')).toBeVisible()
+  await page.getByTestId('wizard-open').click()
+  await expect(page.getByTestId('wizard-modal')).toBeVisible()
 
   // AC-24 生成前预估：目标体系/依据周期/范围/补充说明 → 预计条数/耗时/样本量
-  const systemSelect = page.getByTestId('wizard-system')
-  await expect(systemSelect.locator('option')).not.toHaveCount(1)
-  await systemSelect.selectOption({ index: 1 })
-  await page.getByTestId('wizard-period-value').fill('2026Q3')
+  const yearSelect = page.getByTestId('wizard-system-year')
+  await expect(yearSelect.locator('option')).not.toHaveCount(0)
+  await yearSelect.selectOption({ index: 0 })
+  await page.getByTestId('wizard-system-version').selectOption({ index: 0 })
+  await page.getByTestId('wizard-period').selectOption({ index: 0 })
   await page.getByTestId('wizard-remark').fill('M6 E2E 冒烟')
-  await page.getByTestId('wizard-precheck').click()
   await expect(page.getByTestId('wizard-estimate')).toContainText('预计')
 
   // AC-24 异步生成并等待完成
   await page.getByTestId('wizard-generate').click()
   await expect(page.getByTestId('task-progress')).toContainText('COMPLETED', { timeout: 120_000 })
   await expect(page.getByTestId('stats-total')).not.toHaveText('—')
+  // 生成完成后弹窗保留进度信息，需显式关闭后再操作背后的清单。
+  await page.getByTestId('wizard-close').click()
+  await expect(page.getByTestId('wizard-modal')).toHaveCount(0)
 
   // AC-47 类型 Tab 筛选仅展示对应类型
   await page.getByTestId('tab-SKILL_POINT').click()
@@ -72,7 +77,8 @@ test('M6-01 生成建议→查看依据→采纳仅改状态（AC-24/25/26/47/48
 
   // AC-25/AC-48 每条含编号/类型/状态；查看依据展示依据说明与数据依据
   const firstItem = page.locator('[data-testid="suggestion-item"]').first()
-  await expect(firstItem).toContainText('编号：ADJ-')
+  await expect(firstItem).toContainText(/建议编号\s*ADJ-\d+-\d+/)
+  await expect(firstItem).toContainText('待确认')
   await firstItem.getByTestId('view-evidence').click()
   await expect(page.getByTestId('suggestion-evidence')).toBeVisible()
   await expect(page.getByTestId('evidence-description')).toBeVisible()
@@ -108,17 +114,17 @@ test('M6-02 分析页四 Tab→洞察转建议→预测→导出与引擎信息�
   await expect(page.getByTestId('analysis-kpi')).toBeVisible()
   await expect(page.getByTestId('analysis-disclaimer')).toContainText('仅供专业建设参考')
 
-  // AC-41 4 张 KPI 卡
+  // AC-41 4 张 KPI 卡（当前口径：岗位需求/岗位类别/平均招聘周期/人才供需比）
   await expect(page.getByTestId('kpi-job-demand')).toBeVisible()
-  await expect(page.getByTestId('kpi-skill-heat')).toBeVisible()
-  await expect(page.getByTestId('kpi-ai-collab')).toBeVisible()
-  await expect(page.getByTestId('kpi-company')).toBeVisible()
-  await expect(page.getByTestId('kpi-sample')).toBeVisible()
+  await expect(page.getByTestId('kpi-job-category')).toBeVisible()
+  await expect(page.getByTestId('kpi-recruit-cycle')).toBeVisible()
+  await expect(page.getByTestId('kpi-supply-demand')).toBeVisible()
 
   // AC-42 岗位需求结构：紧缺阈值筛选与岗位下钻
   await expect(page.getByTestId('job-structure-row-0')).toBeVisible()
-  await page.getByTestId('analysis-scarcity-threshold').fill('40')
-  await page.getByTestId('analysis-apply-drill').click()
+  const threshold = page.getByTestId('analysis-scarcity-threshold')
+  await threshold.fill('40')
+  await threshold.blur()
   await expect(page.locator('[data-testid^="job-structure-row-"]').first()).toBeVisible()
 
   // AC-43 技能热度趋势
@@ -135,8 +141,7 @@ test('M6-02 分析页四 Tab→洞察转建议→预测→导出与引擎信息�
   await page.getByTestId('tab-prediction').click()
   await expect(page.getByTestId('prediction-panel')).toBeVisible()
 
-  // AC-46 导出与引擎信息
-  await expect(page.getByTestId('engine-info')).toBeVisible()
+  // AC-46 导出（引擎信息块已按 spec v2.33 移除，不在页面展示）
   const downloadPromise = page.waitForEvent('download')
   await page.getByTestId('export-JOB_DETAILS').click()
   const download = await downloadPromise

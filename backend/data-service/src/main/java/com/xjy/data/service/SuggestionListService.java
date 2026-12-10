@@ -32,11 +32,13 @@ public class SuggestionListService {
         this.assembler = assembler;
     }
 
-    public SuggestionListVO list(String type, String status) {
+    public SuggestionListVO list(String type, String status, Long reportId) {
         String typeCode = normalize(type, TYPE_CODES, "建议类型");
         String statusCode = normalize(status, STATUS_CODES, "建议状态");
-        List<SuggestionEntity> rows = suggestionMapper.list(typeCode, statusCode);
-        List<SuggestionEntity> allRows = typeCode == null && statusCode == null
+        List<SuggestionEntity> rows = reportId == null
+                ? suggestionMapper.list(typeCode, statusCode)
+                : suggestionMapper.listByReport(reportId, typeCode, statusCode);
+        List<SuggestionEntity> allRows = typeCode == null && statusCode == null && reportId == null
                 ? rows : suggestionMapper.list(null, null);
         List<com.xjy.data.model.SuggestionItemVO> items = rows.stream()
                 .map(row -> assembler.toItem(row, row.getStatus(), row.getVersion()))

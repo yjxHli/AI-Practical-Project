@@ -3,7 +3,7 @@ package com.xjy.data.model;
 import java.time.LocalDate;
 
 /**
- * 调整窗口行（adjustment_window，展示性）。
+ * 调整窗口行（adjustment_window，评审状态持久化）。
  * Implements: spec.md#REQ-49、AC-49；db-design.md TABLE-25。
  */
 public class AdjustmentWindowEntity {

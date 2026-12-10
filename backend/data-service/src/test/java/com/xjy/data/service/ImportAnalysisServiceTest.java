@@ -1,5 +1,6 @@
 package com.xjy.data.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xjy.data.client.AiClient;
 import com.xjy.data.client.CourseClient;
 import com.xjy.data.mapper.ImportResultMapper;
@@ -13,13 +14,19 @@ import com.xjy.web.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -34,13 +41,19 @@ class ImportAnalysisServiceTest {
     private final ImportResultMapper importResultMapper = mock(ImportResultMapper.class);
     private final AiClient aiClient = mock(AiClient.class);
     private final CourseClient courseClient = mock(CourseClient.class);
+    private final ImportTagAiMappingService importTagAiMappingService =
+            mock(ImportTagAiMappingService.class);
     private ImportAnalysisService service;
 
     @BeforeEach
     void setUp() {
         when(courseClient.skillPoints()).thenReturn(List.of());
+        when(importTaskMapper.claimAiAnalysis(anyLong())).thenReturn(1);
+        when(importTagAiMappingService.apply(1L, "IMP-20261112-018"))
+                .thenReturn(new ImportTagAiMappingService.MappingOutcome("SUCCESS",
+                        "AI 自动映射 0 条未映射标签"));
         service = new ImportAnalysisService(importTaskMapper, importResultMapper, aiClient,
-                courseClient);
+                courseClient, importTagAiMappingService, new ObjectMapper());
     }
 
     private static ImportTaskMapper.TaskSummary task(String status) {
@@ -122,6 +135,35 @@ class ImportAnalysisServiceTest {
                         "抽取 326 个技能标签，以 AI 工程能力为主",
                         "大模型应用开发热度上升 18.6%",
                         "下季度 AI 应用开发需求继续上升");
+
+        ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
+        verify(importTaskMapper).updateAiAnalysis(eq(1L), eq("OK"), isNull(), jsonCaptor.capture());
+        when(importTaskMapper.findAiAnalysis(1L)).thenReturn(
+                new ImportTaskMapper.AnalysisResultRow("OK", null, jsonCaptor.getValue()));
+
+        ImportAnalysisPreviewVO reloaded = service.preview(1L);
+        assertThat(reloaded.aiStatus()).isEqualTo("OK");
+        assertThat(reloaded.aiAnalysis()).isNotNull();
+        assertThat(reloaded.aiAnalysis().emergingSkills()).containsExactly("Agent", "RAG");
+        assertThat(reloaded.aiAnalysis().confidencePct()).isEqualTo(94.6);
+        verify(aiClient, times(1)).analyzeImport(any(ImportAnalysisAiRequest.class));
+    }
+
+    @Test
+    @DisplayName("REQ-06 分析成功后回填实际模型版本，预览与阶段展示真实版本")
+    void analyze_backfillsRealModelVersion() {
+        when(importTaskMapper.findTaskById(1L)).thenReturn(task("COMPLETED"));
+        when(importTaskMapper.findModelVersion(1L)).thenReturn(null, "deepseek-chat");
+        stubMetrics();
+        when(aiClient.analyzeImport(any(ImportAnalysisAiRequest.class)))
+                .thenReturn(new ImportAnalysisAiResult("摘要", List.of(), List.of(), 90.0, 1.0,
+                        List.of(), "标准化结论", "抽取结论", "热度结论", "趋势结论",
+                        "deepseek-chat"));
+
+        ImportAnalysisPreviewVO preview = service.analyze(1L);
+
+        verify(importTaskMapper).updateModelVersion(1L, "deepseek-chat");
+        assertThat(preview.modelVersion()).isEqualTo("deepseek-chat");
     }
 
     @Test

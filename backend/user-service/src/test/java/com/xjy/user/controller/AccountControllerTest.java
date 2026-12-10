@@ -103,7 +103,7 @@ class AccountControllerTest {
     @Test
     @DisplayName("POST 创建账号参数非法：400 显式 message")
     void create_invalidParam_returns400() throws Exception {
-        doThrow(new ApiException(ErrorCode.PARAM_INVALID, "密码需 8 位以上且包含字母和数字"))
+        doThrow(new ApiException(ErrorCode.PARAM_INVALID, "密码需 6 位以上"))
                 .when(accountService).create(any(AccountCreateCommand.class));
 
         mockMvc.perform(post("/api/v1/admin/accounts")

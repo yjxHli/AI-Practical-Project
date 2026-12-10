@@ -1,0 +1,23 @@
+{
+  "index_patterns": ["talent-app-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "index.lifecycle.name": "talent-app-90d"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "level": { "type": "keyword" },
+        "logger_name": { "type": "keyword" },
+        "message": { "type": "text" },
+        "traceId": { "type": "keyword" },
+        "taskCode": { "type": "keyword" },
+        "userId": { "type": "keyword" },
+        "service": { "type": "keyword" }
+      }
+    }
+  },
+  "priority": 200
+}

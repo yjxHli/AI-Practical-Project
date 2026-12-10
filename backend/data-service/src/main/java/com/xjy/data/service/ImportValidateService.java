@@ -53,6 +53,9 @@ public class ImportValidateService {
     private static final String IMPORTED_TAG_TYPE = "技能";
     private static final String IMPORTED_TAG_SOURCE = "IMPORTED";
     private static final int TAG_NAME_MAX_LENGTH = 128;
+    /** 校验入库分页读取大小（大文件临时记录不整批载入内存）。 */
+    private static final int VALIDATE_PAGE_SIZE = 1000;
+    private static final String BATCH_COMPLETED = "COMPLETED";
     /** 发布日期：yyyy-MM-dd / yyyy/MM/dd / yyyy年M月d日，允许追加时间部分。 */
     private static final Pattern PUBLISH_DATE_PATTERN =
             Pattern.compile("^\\s*(\\d{4})[-/年](\\d{1,2})[-/月](\\d{1,2})日?");
@@ -107,6 +110,7 @@ public class ImportValidateService {
             throw new ApiException(ErrorCode.CONFLICT,
                     "仅待处理任务可开始数据校验，当前状态=" + task.status());
         }
+        assertLargeFileReady(taskId);
         importTaskStateMachine.assertTransition(task.status(), STATUS_PROCESSED);
         importTaskMapper.updateStatus(taskId, STATUS_PROCESSED, LocalDateTime.now(clock));
         return validateAndIngest(taskId);
@@ -131,7 +135,7 @@ public class ImportValidateService {
             throw new ApiException(ErrorCode.CONFLICT,
                     "仅已处理任务可执行校验入库，当前状态=" + task.status());
         }
-        List<ImportTaskMapper.TempRecordRow> rows = importTaskMapper.listTempRecords(taskId);
+        assertLargeFileReady(taskId);
         List<TaggingResultMapper.StdTagRow> loadedTags = taggingResultMapper.listActiveStdTags();
         List<TaggingResultMapper.StdTagRow> stdTags =
                 loadedTags == null ? List.of() : loadedTags;
@@ -145,8 +149,16 @@ public class ImportValidateService {
         int discarded = 0;
         int abnormalValues = 0;
         int normalizedFormats = 0;
+        int totalRecords = 0;
+        int offset = 0;
 
-        for (ImportTaskMapper.TempRecordRow row : rows) {
+        while (true) {
+            List<ImportTaskMapper.TempRecordRow> rows =
+                    importTaskMapper.listTempRecordPage(taskId, offset, VALIDATE_PAGE_SIZE);
+            if (rows.isEmpty()) {
+                break;
+            }
+            for (ImportTaskMapper.TempRecordRow row : rows) {
             Map<String, String> payload = readPayload(row);
             String companyName = value(payload, "companyName");
             String industry = value(payload, "industry");
@@ -213,6 +225,12 @@ public class ImportValidateService {
                 normalizedFormats++;
             }
             valid++;
+            }
+            totalRecords += rows.size();
+            if (rows.size() < VALIDATE_PAGE_SIZE) {
+                break;
+            }
+            offset += rows.size();
         }
 
         qualityRuleExecutor.execute(task.taskCode(), new QualityRuleExecutor.Counters(
@@ -222,18 +240,28 @@ public class ImportValidateService {
         LocalDateTime now = LocalDateTime.now(clock);
         importTaskMapper.updateStatus(taskId, STATUS_ANALYZING, now);
         // Implements: [AC-55] 数据版本（任务编码）记入审计日志，经 audit-log 汇聚 user-service
-        importAuditService.recordDataVersion(taskId, task.taskCode(), rows.size(), valid);
+        importAuditService.recordDataVersion(taskId, task.taskCode(), totalRecords, valid);
         int taggingRecords = valid - duplicates;
         if (taggingRecords > 0) {
-            taggingDispatchService.dispatch(taskId, task.taskCode(), rows.size(), taggingRecords);
+            taggingDispatchService.dispatch(taskId, task.taskCode(), totalRecords, taggingRecords);
         } else {
             // 本批无有效记录：无可打标数据，不投递空批次，按状态机直接完成（spec v2.26.1）。
             importTaskStateMachine.assertTransition(STATUS_ANALYZING, STATUS_COMPLETED);
             importTaskMapper.markTaggingCompleted(task.taskCode(), now);
         }
         dashboardCache.invalidate();
-        return new ValidationStats(rows.size(), valid, valid - duplicates, duplicates,
+        return new ValidationStats(totalRecords, valid, valid - duplicates, duplicates,
                 missingFields, discarded);
+    }
+
+    /** 大文件分批未完成/失败时禁止校验入库；未启用分批的普通任务直接放行。 */
+    private void assertLargeFileReady(long taskId) {
+        String batchStatus = importTaskMapper.findBatchStatus(taskId);
+        if (batchStatus == null || BATCH_COMPLETED.equals(batchStatus)) {
+            return;
+        }
+        throw new ApiException(ErrorCode.CONFLICT,
+                "大文件分批解析未完成（状态=" + batchStatus + "），请等待完成后再校验入库");
     }
 
     private long ensureCompany(CompanyRef company, String companyName, String industry,

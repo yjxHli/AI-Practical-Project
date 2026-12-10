@@ -65,7 +65,17 @@ const ITEM: SuggestionItem = {
 const OTHER: SuggestionItem = { ...ITEM, id: 2, adjNo: 'ADJ-20261130-002', description: '课程内容更新' }
 
 const LIST: SuggestionList = {
-  stats: { total: 2, directionCount: 0, courseContentCount: 1, skillPointCount: 1 },
+  stats: {
+    total: 2,
+    directionCount: 0,
+    courseContentCount: 1,
+    skillPointCount: 1,
+    highPriorityCount: 0,
+    directionNewCount: 0,
+    directionOptimizeCount: 0,
+    courseNewCount: 0,
+    courseRefactorCount: 0
+  },
   items: [ITEM, OTHER]
 }
 
